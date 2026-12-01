@@ -1,6 +1,12 @@
 # エスカレーター（SYNC_Escalator）
 
-AviUtl ExEdit2 2.1.16 以降向けの 3D メディアオブジェクトです。踏段、側板、手すり、乗降口を AviUtl2 の Direct3D で描画します。追加メニューの **SYNC → エスカレーター** から配置します。
+AviUtl ExEdit2 2.1.16 以降向けの 3D メディアオブジェクトです。踏段、側板、手すり、乗降口を AviUtl2 の Direct3D で描画します。
+
+![2人幅の金属式、1人幅のガラス式、踏段の黄色い境界線](Sample/escalator-views.png)
+
+## インストール
+
+[SYNC_Escalator.zip](https://github.com/vramwiz/SYNC_Escalator/releases/download/v1.0.0/SYNC_Escalator.zip) を展開し、`SYNC_Escalator` フォルダーを `C:\ProgramData\aviutl2\Plugin\` に入れます。AviUtl2 を起動し、メディアオブジェクトの追加メニューで **SYNC → エスカレーター** を選びます。更新したファイルは AviUtl2 を再起動すると読み込まれます。
 
 ## モデルと運転
 
@@ -20,7 +26,7 @@ AviUtl ExEdit2 2.1.16 以降向けの 3D メディアオブジェクトです。
 
 表示灯は乗降口の側板端にあります。上りでは下側、下りでは上側に緑の進行矢印が点灯し、反対側は赤の進入禁止になります。停止時は両側が進入禁止です。
 
-フロア文字は各乗降口から読める向きに表示します。`B2F`、`3F`、`屋上` などを個別に指定でき、空欄にするとその乗降口の文字が消えます。「色設定」からステップ、境界線、手すりベルト、側板、本体外装、床面、フロア文字の色を変更できます。
+フロア文字は各乗降口から読める向きに表示します。`B2F`、`3F`、`屋上` などを個別に指定でき、空欄にするとその乗降口の文字が消えます。「色設定」からステップ、境界線、手すりベルト、側板、本体外装、床面、フロア文字の色を変更できます。ステップ境界線は各踏段の手前と左右に入り、初期色は黄色です。
 
 ## 座標と視点
 
@@ -32,10 +38,8 @@ AviUtl ExEdit2 2.1.16 以降向けの 3D メディアオブジェクトです。
 | 下側から斜め | 25° | 28° |
 | 上側から見下ろす | −57° | 161° |
 
-背景は透明です。人物や背景を別レイヤーで合成できます。[確認画像](Sample/escalator-views.png) は AUF2 の送出頂点から作成しました。
+背景は透明です。人物や背景を別レイヤーで合成できます。
 
-## 配置先
+## ライセンス
 
-`C:\ProgramData\aviutl2\Plugin\SYNC_Escalator\SYNC_Escalator.auf2`
-
-AviUtl2 の起動中にファイルを更新した場合は、再起動後に読み込まれます。開発・検査は [note.md](note.md)、ライセンスは [COMPONENT_NOTICES.md](COMPONENT_NOTICES.md) を参照してください。
+Copyright (c) 2026 VRAMの魔術師。GNU General Public License v3.0（GPL-3.0-only）で配布します。[ライセンス全文](LICENSE) · [共通基盤とライセンス情報](COMPONENT_NOTICES.md)

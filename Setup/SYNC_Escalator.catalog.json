@@ -1,12 +1,12 @@
 [
     {
-        "id":  "VRAMWIZ.SYNC_WeatherFX",
-        "name":  "天気演出",
+        "id":  "VRAMWIZ.SYNC_Escalator",
+        "name":  "エスカレーター",
         "type":  "フィルタプラグイン",
-        "summary":  "空・雲・雨・雪などを組み合わせ、時刻や風で変わる天気を描画",
-        "description":  "https://raw.githubusercontent.com/vramwiz/SYNC_WeatherFX/refs/heads/main/README.md",
+        "summary":  "踏段と手すりが動く3Dエスカレーターを描画",
+        "description":  "https://raw.githubusercontent.com/vramwiz/SYNC_Escalator/refs/heads/main/README.md",
         "author":  "VRAMの魔術師",
-        "repoURL":  "https://github.com/vramwiz/SYNC_WeatherFX/",
+        "repoURL":  "https://github.com/vramwiz/SYNC_Escalator/",
         "licenses":  [
                          {
                              "type":  "GPL-3.0",
@@ -21,9 +21,10 @@
                          }
                      ],
         "tags":  [
-          "天気",
-          "空"
-        ],
+                     "3D",
+                     "建物",
+                     "エスカレーター"
+                 ],
         "dependencies":  [
 
                          ],
@@ -35,8 +36,8 @@
                                          "direct":  null,
                                          "github":  {
                                                         "owner":  "vramwiz",
-                                                        "repo":  "SYNC_WeatherFX",
-                                                        "pattern":  "^SYNC_WeatherFX\\.zip$"
+                                                        "repo":  "SYNC_Escalator",
+                                                        "pattern":  "^SYNC_Escalator\\.zip$"
                                                     }
                                      },
                           "install":  [
@@ -48,25 +49,25 @@
                                           },
                                           {
                                               "action":  "copy",
-                                              "from":  "{tmp}/SYNC_WeatherFX",
-                                              "to":  "{pluginsDir}/SYNC_WeatherFX"
+                                              "from":  "{tmp}/SYNC_Escalator",
+                                              "to":  "{pluginsDir}/SYNC_Escalator"
                                           }
                                       ],
                           "uninstall":  [
                                             {
                                                 "action":  "delete",
-                                                "path":  "{pluginsDir}/SYNC_WeatherFX"
+                                                "path":  "{pluginsDir}/SYNC_Escalator"
                                             }
                                         ]
                       },
         "version":  [
                         {
                             "version":  "v1.0.0",
-                            "release_date":  "2026-11-18",
+                            "release_date":  "2026-12-01",
                             "file":  [
                                          {
-                                             "path":  "{pluginsDir}/SYNC_WeatherFX/SYNC_WeatherFX.auf2",
-                                             "XXH3_128":  "6f33ddf8313e55db886197cf7ae667d2"
+                                             "path":  "{pluginsDir}/SYNC_Escalator/SYNC_Escalator.auf2",
+                                             "XXH3_128":  "59f2016d0c25c6a97d36be1f42dbf2eb"
                                          }
                                      ]
                         }

@@ -53,9 +53,9 @@ type
     procedure BuildSteps(Phase: Double; var Mesh: TMeshBuilder);
     procedure BuildBeltMarks(Travel: Double; var Mesh: TMeshBuilder);
   public
-    // 段数または傾斜角度（度）を変更したときに走路と固定形状を再構成する。
+    // 形状・外観設定を反映する。部品の頂点バッファは次の Build までモデルが保持する。
     procedure Build(const Settings: TEscalatorSettings);
-    // Travel はオブジェクト先頭からの符号付き Z 移動量。
+    // Travel はオブジェクト先頭からの符号付き Z 移動量。Mesh の描画頂点を置き換える。
     procedure BuildMoving(Travel: Double; var Mesh: TMeshBuilder);
     property FixedMesh: TMeshBuilder read FFixedMesh;
     property GlassMesh: TMeshBuilder read FGlassMesh;
@@ -90,6 +90,7 @@ end;
 
 function GradeIntegral(T: Single): Single;
 begin
+  // 勾配を 0 から一定値まで滑らかに変え、床側と斜面側を連続につなぐ。
   Result := T*T*T*(1-0.5*T);
 end;
 
@@ -497,14 +498,16 @@ const
   GrooveWidth = 1.25;
   GrooveDepth = 0.62;
   GrooveBevel = 0.18;
+  BoundarySideWidth = 2.4;
   Gap = 0.17;
 var
   I: Integer;
-  StartZ, Z0, Z1, Y, BottomY, X0, X1, LastX, TreadZ, RiserTop: Single;
+  StartZ, Z0, Z1, Y, BottomY, X0, X1, LastX, TreadZ, RiserTop, TreadHalfWidth: Single;
 begin
   StartZ := FLowerComb+Phase-StepPitch;
   while StartZ < FUpperComb do
   begin
+    // 踏面の高さは中央の走路位置から求める。床との交点で両端を切り詰める。
     Y := DeckY(StartZ+0.5*StepPitch);
     Z0 := Max(FLowerComb,StartZ+Gap);
     Z1 := Min(FUpperComb,StartZ+StepPitch-Gap);
@@ -533,7 +536,15 @@ begin
       end;
       if Z1 > TreadZ then
       begin
-        LastX := -FHalfStepWidth;
+        TreadHalfWidth := FHalfStepWidth;
+        if FShowBoundary then
+        begin
+          // 溝の外側に細い警戒帯を設け、手前の境界線と同じ面でつなぐ。
+          TreadHalfWidth := FHalfStepWidth-BoundarySideWidth;
+          Top(Mesh,FColors[ecBoundary],-FHalfStepWidth,-TreadHalfWidth,Y,TreadZ,Z1);
+          Top(Mesh,FColors[ecBoundary],TreadHalfWidth,FHalfStepWidth,Y,TreadZ,Z1);
+        end;
+        LastX := -TreadHalfWidth;
         for I := 0 to FGrooves-1 do
         begin
           X0 := (I-0.5*(FGrooves-1))*GroovePitch-0.5*GrooveWidth;
@@ -546,7 +557,7 @@ begin
             Vec(X1,Y,Z1),Vec(X1-GrooveBevel,Y+GrooveDepth,Z1));
           LastX := X1;
         end;
-        Top(Mesh,FColors[ecStep],LastX,FHalfStepWidth,Y,TreadZ,Z1);
+        Top(Mesh,FColors[ecStep],LastX,TreadHalfWidth,Y,TreadZ,Z1);
       end;
     end;
     StartZ := StartZ+StepPitch;

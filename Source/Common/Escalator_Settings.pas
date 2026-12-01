@@ -24,6 +24,7 @@ type
     FloorLength: TFloorLengths; // 既定の長さを 100 とする。
     FloorLabel: TFloorLabels;
     Colors: TEscalatorPalette;  // $RRGGBB
+    // 固定モデルを再利用できるか判定する。時間と運転状態は描画時に別途評価する。
     function SameAs(const Other: TEscalatorSettings): Boolean;
   end;
 

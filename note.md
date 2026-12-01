@@ -28,7 +28,7 @@ cmd /c 'call "C:\Program Files (x86)\Embarcadero\Studio\37.0\bin\rsvars.bat" && 
 - 日本語のある `.pas`、`.dpr`、Windows PowerShell 用 `.ps1` は UTF-8 BOM と CRLF にする。ユニットの責務、公開処理の入出力、ホスト所有データの有効範囲を記す。
 - UI、描画、データ処理を分け、1 ユニット約 1,500 行を分割の目安にする。ホスト所有ポインターはコールバック中だけ使用し、Delphi 例外を DLL 境界へ通さない。
 - 検査には本番 AUF2 を使う。通常の検査では AviUtl2 や IDE の画面を操作せず、MSBuild、模擬ホスト、実アプリでの確認を区別して記録する。
-- `Setup` は WeatherFX のフォルダーを内容ごとコピーした。カタログと ZIP は WeatherFX の配布用。
+- `Setup` は WeatherFX の仕組みを継承し、初回公開時にエスカレーター専用のバッチとカタログに置き換えた。
 
 ## 2026-12-01 試作確認
 
@@ -53,4 +53,11 @@ cmd /c 'call "C:\Program Files (x86)\Embarcadero\Studio\37.0\bin\rsvars.bat" && 
 - 下側・上側の側板端に表示灯を組み込む。停止・上り・下りの形状を先に組み立て、現フレームの速度の符号で表示を切り替える。床の日本語・英数字は Windows GDI の太字で字形を得て、周囲の床と同じ平面を幾何形状で分割する。字形は文字が変わったときだけ再生成する。 [Microsoft Learn の GDI フォント API](https://learn.microsoft.com/en-us/windows/win32/gdi/font-and-text-functions)
 - ベルトの筒状メッシュは固定し、控えめな印だけを踏段と共通の移動量で送り出す。モデルやベルト断面を毎フレーム再構築する必要はない。
 - Win64 Debug・Release は警告 0、エラー 0。両構成と配置先 AUF2 を模擬ホストで確認した。幅切り替え時のベルト断面、ガラスのアルファ、7 色、運転3状態と OFF、上下フロアの独立した Unicode 入力と空欄、境界線の ON/OFF、床長範囲、ベルトの同期、既存の段数・勾配・シークを検査した。
-- `Win64/BuildLogs/Production*.log` と `Win64/Verification/Production*.log` に記録。配置した Release の SHA-256 は `FE4A6A28D49FAFA440AB2BC5F593D63A55D6B1AF0A5C15E4C412CD90291437FE`。確認画像は送出頂点から作成した。AviUtl2 本体での見え方は実機確認項目。
+- 確認画像は送出頂点から作成した。AviUtl2 本体での見え方は実機確認項目。
+
+## 2026-12-01 v1.0.0
+
+- 踏段の手前と左右に黄色の警戒帯を設け、既存の境界線色と ON/OFF を共通で使う。模擬ホストで 1 人幅と 2 人幅それぞれの左右の生成と OFF を確認した。
+- ユニットごとに責務と所有権のコメントを整理。最長ユニットは `Escalator_Model.pas` の 633 行。
+- Win64 Debug・Release と配置先 AUF2 を検査。ログは `Win64/BuildLogs/Production*.log` と `Win64/Verification/Production*.log`。配布する本体の SHA-256 は `4C17F9555C05909036C9366AE312DD9E64188D3748FA04154A26B3A2CA145031`。
+- 配布 ZIP とカタログは `Setup` のバッチで生成する。ZIP に README、説明画像、ライセンス全文、共通基盤の由来を含める。

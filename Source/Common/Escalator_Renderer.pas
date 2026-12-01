@@ -88,6 +88,7 @@ begin
     FDirection := Direction;
   end;
 
+  // 速度や方向だけで固定モデルを作り直さない。表示灯は事前生成済みの状態を選ぶ。
   if not FModelReady or not FSettings.SameAs(Settings) then
   begin
     FModelReady := False;
@@ -125,6 +126,7 @@ var
   A, B, C: ^TVertexColorNorm;
   Item: TDepthTriangle;
 begin
+  // 深度を使えない経路では、同じ描画方向・ポーズの並べ替え結果を再利用する。
   if FSortedValid and CompareMem(@FSortedAxis,@Axis,SizeOf(Axis)) then Exit;
   Count := 0;
   for Part := Low(Meshes) to High(Meshes) do

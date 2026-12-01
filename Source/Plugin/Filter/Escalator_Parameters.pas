@@ -10,7 +10,8 @@ uses
   AviUtl2FilterTypes, Escalator_Settings;
 
 procedure RegisterEscalatorParameters;
-// 現在の段数・傾斜角度と、開始時からの符号付き移動量を返す。
+// 現在の形状・色・表示設定と、開始時からの Z 移動量、現フレームの運転方向を返す。
+// ホスト所有の文字列をコピーし、参照はコールバック外に保持しない。
 procedure ReadEscalatorFrame(Video: PFILTER_PROC_VIDEO; out Settings: TEscalatorSettings;
   out Travel: Double; out Direction: TTravelDirection);
 
@@ -56,6 +57,7 @@ var
   Material: TEscalatorColor;
   Color: Cardinal;
 begin
+  // 初期版の3項目は同じ名称と順序で登録し、保存済みオブジェクトから引き継ぐ。
   AddTrack(StepsTrack,'段数',DefaultSteps,MinSteps,MaxSteps,1);
   AddTrack(SpeedTrack,SpeedName,StandardSpeed,MinSpeed,MaxSpeed,1);
   AddTrack(InclineTrack,'傾斜角度',DefaultIncline,MinIncline,MaxIncline,1);

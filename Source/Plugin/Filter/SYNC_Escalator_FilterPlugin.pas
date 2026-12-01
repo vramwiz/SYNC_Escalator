@@ -24,6 +24,7 @@ uses
   Escalator_Renderer, Escalator_Parameters, Escalator_Settings;
 
 type
+  // ホストが作成・破棄するエフェクト単位の描画資源。描画中は共有バッファを排他する。
   TEscalatorSession = class
   private
     FLock: TCriticalSection;
@@ -57,6 +58,7 @@ begin
   inherited;
 end;
 
+// Video と設定項目は AviUtl2 所有。必要な値だけ描画中に取得する。
 procedure TEscalatorSession.Draw(Video: PFILTER_PROC_VIDEO);
 var
   Settings: TEscalatorSettings;
@@ -110,7 +112,7 @@ begin
   if not TableRegistered then
   begin
     SetupPluginTable(FILTER_FLAG_VIDEO or FILTER_FLAG_INPUT or FILTER_FLAG_USERDATA,
-      'エスカレーター','SYNC','エスカレーター / SYNC_Escalator v0.2.0',EscalatorProcVideo,nil);
+      'エスカレーター','SYNC','エスカレーター / SYNC_Escalator v1.0.0',EscalatorProcVideo,nil);
     RegisterEscalatorParameters;
     Table^.Func_Create := EscalatorCreate;
     Table^.Func_Destroy := EscalatorDestroy;

@@ -220,13 +220,18 @@ const
   HousingHeight = 14.0;
   Tilt = 0.24;
   OuterZ = 34;
-  LensDepth = 0.08;
+  LensHalfWidth = 4.7;
+  LensHalfHeight = 5.7;
+  LensColumns = 32;
+  LensRows = 36;
 var
-  Direction, CenterX, CenterZ, CenterY, Sign: Single;
+  Direction, CenterX, CenterZ, CenterY: Single;
+  LensStepX, LensStepY, Bottom, Top: Single;
   A, B, C, D, BackA, BackB, BackC, BackD: TVec3;
   State: TTravelDirection;
-  I: Integer;
-  Angle, Next: Single;
+  Row, Col, First: Integer;
+  Color, Next: Cardinal;
+  Entering: Boolean;
 
   function Point(U, V, Front: Single): TVec3;
   begin
@@ -238,6 +243,26 @@ var
   begin
     Mesh.Face(Color,Point(Left,Bottom,Front),Point(Right,Bottom,Front),
       Point(Right,Top,Front),Point(Left,Top,Front));
+  end;
+
+  function LensColor(Col, Row: Integer): Cardinal;
+  var
+    U, V: Single;
+  begin
+    Result := LensOff;
+    U := -LensHalfWidth+(Col+0.5)*LensStepX;
+    V := -LensHalfHeight+(Row+0.5)*LensStepY;
+    if Entering then
+    begin
+      V := Direction*V;
+      if ((V >= -4) and (V < 0.15) and (Abs(U) <= 1.15)) or
+        ((V >= 0.15) and (V <= 4.3) and (Abs(U) <= 3.75*(4.3-V)/4.15)) then
+        Result := Green;
+    end else if Sqr(U)+Sqr(V) <= Sqr(3.85) then
+    begin
+      Result := Red;
+      if (Abs(V) < 0.7) and (Abs(U) < 2.8) then Result := Bar;
+    end;
   end;
 
 begin
@@ -254,39 +279,42 @@ begin
   BackB := Point(0.5*HousingWidth,-0.5*HousingHeight,-9);
   BackC := Point(0.5*HousingWidth,0.5*HousingHeight,-9);
   BackD := Point(-0.5*HousingWidth,0.5*HousingHeight,-9);
-  Housing.Face(Bezel,A,B,C,D);
+  // 正面は枠とレンズの分割面。表示が枠の背後で欠けないようにする。
+  RectOnCase(Housing,Bezel,-0.5*HousingWidth,-0.5*HousingHeight,
+    -LensHalfWidth,0.5*HousingHeight,0);
+  RectOnCase(Housing,Bezel,LensHalfWidth,-0.5*HousingHeight,
+    0.5*HousingWidth,0.5*HousingHeight,0);
+  RectOnCase(Housing,Bezel,-LensHalfWidth,-0.5*HousingHeight,LensHalfWidth,-LensHalfHeight,0);
+  RectOnCase(Housing,Bezel,-LensHalfWidth,LensHalfHeight,LensHalfWidth,0.5*HousingHeight,0);
   Housing.Face(Bezel,A,D,BackD,BackA);
   Housing.Face(Bezel,B,BackB,BackC,C);
   Housing.Face(Bezel,C,BackC,BackD,D);
   Housing.Face(Bezel,BackA,BackD,BackC,BackB);
   Housing.Face(Bezel,A,BackA,BackB,B);
-  RectOnCase(Housing,LensOff,-4.7,-5.7,4.7,5.7,LensDepth);
-
+  LensStepX := 2*LensHalfWidth/LensColumns;
+  LensStepY := 2*LensHalfHeight/LensRows;
   for State := Low(TTravelDirection) to High(TTravelDirection) do
-    if ((Landing = ldLower) and (State = tdUp)) or
-      ((Landing = ldUpper) and (State = tdDown)) then
+  begin
+    Entering := ((Landing = ldLower) and (State = tdUp)) or
+      ((Landing = ldUpper) and (State = tdDown));
+    for Row := 0 to LensRows-1 do
     begin
-      Sign := Direction;
-      RectOnCase(Displays[Ord(State)],Green,-1.15,Min(-4*Sign,0.1*Sign),
-        1.15,Max(-4*Sign,0.1*Sign),2*LensDepth);
-      if Sign > 0 then
-        Displays[Ord(State)].Face(Green,Point(-3.6,0.1,2*LensDepth),
-          Point(3.6,0.1,2*LensDepth),Point(0,4.1,2*LensDepth),Point(0,4.1,2*LensDepth))
-      else
-        Displays[Ord(State)].Face(Green,Point(3.6,-0.1,2*LensDepth),
-          Point(-3.6,-0.1,2*LensDepth),Point(0,-4.1,2*LensDepth),Point(0,-4.1,2*LensDepth));
-    end else
-    begin
-      for I := 0 to 15 do
+      Bottom := -LensHalfHeight+Row*LensStepY;
+      Top := -LensHalfHeight+(Row+1)*LensStepY;
+      First := 0;
+      Color := LensColor(0,Row);
+      for Col := 1 to LensColumns do
       begin
-        Angle := I*Pi/8;
-        Next := (I+1)*Pi/8;
-        Displays[Ord(State)].Face(Red,Point(0,0,2*LensDepth),
-          Point(3.85*Cos(Angle),3.85*Sin(Angle),2*LensDepth),
-          Point(3.85*Cos(Next),3.85*Sin(Next),2*LensDepth),Point(0,0,2*LensDepth));
+        Next := $FFFFFFFF;
+        if Col < LensColumns then Next := LensColor(Col,Row);
+        if Next = Color then Continue;
+        RectOnCase(Displays[Ord(State)],Color,-LensHalfWidth+First*LensStepX,
+          Bottom,-LensHalfWidth+Col*LensStepX,Top,0);
+        First := Col;
+        Color := Next;
       end;
-      RectOnCase(Displays[Ord(State)],Bar,-2.8,-0.75,2.8,0.75,3*LensDepth);
     end;
+  end;
 end;
 
 end.
