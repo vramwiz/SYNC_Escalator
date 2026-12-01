@@ -2,7 +2,7 @@
 
 AviUtl ExEdit2 2.1.16 以降向けの 3D メディアオブジェクトです。踏段、側板、手すり、乗降口を AviUtl2 の Direct3D で描画します。
 
-![2人幅の金属式、1人幅のガラス式、踏段の黄色い境界線](Sample/escalator-views.png)
+![手すりの高さを調整した金属式・ガラス式と踏段の黄色い境界線](Sample/escalator-views.png)
 
 ## インストール
 

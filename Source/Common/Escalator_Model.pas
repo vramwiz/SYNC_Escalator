@@ -74,14 +74,27 @@ const
   PlatformLength = 72.0;
   GlassOpacity = 0.28;
   RailOverhang = 14.0;
-  RailHeight = 46.0;
-  RailNose = 17.0;
+  RailHeight = 82.0; // 踏段の走路から握りベルトの中心までの高さ
+  RailReturnHeight = 12.0;
+  RailNoseRun = 19.0;
+  RailNoseRise = 0.5*(RailHeight-RailReturnHeight);
   RailHalfWidth = 5.5;
   RailThickness = 2.5;
   PanelInset = 1.7;
   RailSides = 8;
-  RailNoseSegments = 16;
+  RailNoseSegments = 24;
   NoSurface = $FFFFFFFF;
+
+// 乗降口の楕円と外向き法線。ベルトと欄干の縁で同じ折り返し曲線を使う。
+function RailTurn(Z, TopY, Direction, Angle: Single; out Normal: TVec3): TVec3;
+var
+  S, C: Single;
+begin
+  SinCos(Angle,S,C);
+  Result := Vec(0,TopY+RailNoseRise*(1-C),Z+Direction*RailNoseRun*S);
+  Normal := Vec(0,-C/RailNoseRise,Direction*S/RailNoseRun);
+  Normal := Scale(Normal,1/Sqrt(Dot(Normal,Normal)));
+end;
 
 function Wrap(Value, Period: Double): Double;
 begin
@@ -223,7 +236,7 @@ procedure TEscalatorModel.BuildHousing;
         Y1 := DeckY(Z1);
         Span(FFixedMesh,X0,X1,Y0-RailHeight+PanelInset,Y1-RailHeight+PanelInset,Z0,Z1,
           4-PanelInset,NoSurface,FShellTop,FShellTop,NoSurface);
-        if (FPanel = pkGlass) and not OnLanding then
+        if FPanel = pkGlass then
         begin
           A := Vec(CenterX,Y0-RailHeight+4,Z0);
           B := Vec(CenterX,Y0-12,Z0);
@@ -245,44 +258,48 @@ procedure TEscalatorModel.BuildHousing;
     procedure CloseNose(Z, Direction: Single);
     var
       K: Integer;
-      Y, PreviousY, PreviousZ, NextY, NextZ, Angle: Single;
-      CenterLeft, CenterRight, A, B, LeftNormal, RightNormal: TVec3;
+      Y, Angle: Single;
+      Center, Previous, Next, Normal, A, B, LeftNormal, RightNormal: TVec3;
     begin
       Y := DeckY(Z)-RailHeight;
-      PreviousY := Y+PanelInset;
-      PreviousZ := Z;
-      CenterLeft := Vec(X0,Y+RailNose,Z);
-      CenterRight := Vec(X1,Y+RailNose,Z);
+      Previous := Vec(0,Y+PanelInset,Z);
+      Center := Vec(CenterX,Y+RailNoseRise,Z);
       LeftNormal := Vec(-1,0,0);
       RightNormal := Vec(1,0,0);
       for K := 1 to RailNoseSegments do
       begin
         Angle := K*Pi/RailNoseSegments;
-        NextY := Y+RailNose-(RailNose-PanelInset)*Cos(Angle);
-        NextZ := Z+Direction*(RailNose-PanelInset)*Sin(Angle);
-        A := Vec(X0,PreviousY,PreviousZ);
-        B := Vec(X0,NextY,NextZ);
-        if Direction > 0 then
-          FFixedMesh.Triangle(LeftColor,CenterLeft,A,B,LeftNormal,LeftNormal,LeftNormal)
-        else
-          FFixedMesh.Triangle(LeftColor,CenterLeft,B,A,LeftNormal,LeftNormal,LeftNormal);
-        A.X := X1;
-        B.X := X1;
-        if Direction > 0 then
+        Next := RailTurn(Z,Y,Direction,Angle,Normal);
+        Next := Add(Next,Scale(Normal,-PanelInset));
+        A := Previous;
+        B := Next;
+        if Direction < 0 then
         begin
-          FFixedMesh.Triangle(RightColor,CenterRight,B,A,RightNormal,RightNormal,RightNormal);
-          FFixedMesh.Face(FShellDark,Vec(X0,PreviousY,PreviousZ),Vec(X1,PreviousY,PreviousZ),
-            Vec(X1,NextY,NextZ),Vec(X0,NextY,NextZ));
+          A := Next;
+          B := Previous;
+        end;
+        if FPanel = pkGlass then
+        begin
+          A.X := CenterX;
+          B.X := CenterX;
+          FGlassMesh.Triangle(FGlassColor,Center,A,B,LeftNormal,LeftNormal,LeftNormal,GlassOpacity);
+          FGlassMesh.Triangle(FGlassColor,Center,B,A,RightNormal,RightNormal,RightNormal,GlassOpacity);
         end else
         begin
-          FFixedMesh.Triangle(RightColor,CenterRight,A,B,RightNormal,RightNormal,RightNormal);
-          FFixedMesh.Face(FShellDark,Vec(X0,NextY,NextZ),Vec(X1,NextY,NextZ),
-            Vec(X1,PreviousY,PreviousZ),Vec(X0,PreviousY,PreviousZ));
+          A.X := X0;
+          B.X := X0;
+          Center.X := X0;
+          FFixedMesh.Triangle(LeftColor,Center,A,B,LeftNormal,LeftNormal,LeftNormal);
+          A.X := X1;
+          B.X := X1;
+          Center.X := X1;
+          FFixedMesh.Triangle(RightColor,Center,B,A,RightNormal,RightNormal,RightNormal);
         end;
-        PreviousY := NextY;
-        PreviousZ := NextZ;
+        FFixedMesh.Face(FShellDark,Vec(X0,A.Y,A.Z),Vec(X1,A.Y,A.Z),
+          Vec(X1,B.Y,B.Z),Vec(X0,B.Y,B.Z));
+        Previous := Next;
       end;
-      EndFace(FFixedMesh,FShellDark,X0,X1,Y+2*RailNose-PanelInset,Y+RailHeight,Z,Direction>0);
+      EndFace(FFixedMesh,FShellDark,X0,X1,Y+2*RailNoseRise-PanelInset,Y+RailHeight,Z,Direction>0);
     end;
 
   begin
@@ -341,7 +358,7 @@ var
   StartZ, EndZ, Z, Y, Slope, Angle, X: Single;
   I, J, K, Side, Segments, TopEnd, ReturnEnd: Integer;
   RingCos, RingSin: array[0..RailSides] of Single;
-  A, B, C, D, NA, NB, NC, ND: TVec3;
+  A, B, C, D, NA, NB, NC, ND, Position, Normal: TVec3;
 
   procedure AddPoint(const Position, Normal: TVec3);
   var
@@ -386,8 +403,8 @@ begin
   for I := 1 to RailNoseSegments do
   begin
     Angle := I*Pi/RailNoseSegments;
-    AddPoint(Vec(0,Y+RailNose*(1-Cos(Angle)),EndZ+RailNose*Sin(Angle)),
-      Vec(0,-Cos(Angle),Sin(Angle)));
+    Position := RailTurn(EndZ,Y,1,Angle,Normal);
+    AddPoint(Position,Normal);
   end;
   TopEnd := FRailCount-1;
   FReturnStart := FRail[TopEnd].Distance;
@@ -395,7 +412,7 @@ begin
   begin
     Z := StartZ+(EndZ-StartZ)*I/Segments;
     Slope := DeckSlope(Z);
-    AddPoint(Vec(0,DeckY(Z)-RailHeight+2*RailNose,Z),
+    AddPoint(Vec(0,DeckY(Z)-RailReturnHeight,Z),
       Scale(Vec(0,1,-Slope),1/Sqrt(1+Sqr(Slope))));
   end;
   ReturnEnd := FRailCount-1;
@@ -403,9 +420,9 @@ begin
   Y := DeckY(StartZ)-RailHeight;
   for I := 1 to RailNoseSegments do
   begin
-    Angle := I*Pi/RailNoseSegments;
-    AddPoint(Vec(0,Y+RailNose*(1+Cos(Angle)),StartZ-RailNose*Sin(Angle)),
-      Vec(0,Cos(Angle),-Sin(Angle)));
+    Angle := (RailNoseSegments-I)*Pi/RailNoseSegments;
+    Position := RailTurn(StartZ,Y,-1,Angle,Normal);
+    AddPoint(Position,Normal);
   end;
 
   for K := 0 to RailSides do

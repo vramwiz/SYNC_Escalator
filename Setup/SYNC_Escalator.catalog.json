@@ -63,11 +63,11 @@
         "version":  [
                         {
                             "version":  "v1.0.0",
-                            "release_date":  "2026-12-01",
+                            "release_date":  "2026-12-02",
                             "file":  [
                                          {
                                              "path":  "{pluginsDir}/SYNC_Escalator/SYNC_Escalator.auf2",
-                                             "XXH3_128":  "59f2016d0c25c6a97d36be1f42dbf2eb"
+                                             "XXH3_128":  "5aa8a2a82102be5434b39b729b4b1b2d"
                                          }
                                      ]
                         }

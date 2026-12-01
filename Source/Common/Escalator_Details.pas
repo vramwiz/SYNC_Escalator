@@ -218,6 +218,7 @@ const
   Bar = $FFF2EB;
   HousingWidth = 11.6;
   HousingHeight = 14.0;
+  HousingDepth = 13.5; // 折り返し下の台座に表示灯をつなぐ。
   Tilt = 0.24;
   OuterZ = 34;
   LensHalfWidth = 4.7;
@@ -275,10 +276,10 @@ begin
   B := Point(0.5*HousingWidth,-0.5*HousingHeight,0);
   C := Point(0.5*HousingWidth,0.5*HousingHeight,0);
   D := Point(-0.5*HousingWidth,0.5*HousingHeight,0);
-  BackA := Point(-0.5*HousingWidth,-0.5*HousingHeight,-9);
-  BackB := Point(0.5*HousingWidth,-0.5*HousingHeight,-9);
-  BackC := Point(0.5*HousingWidth,0.5*HousingHeight,-9);
-  BackD := Point(-0.5*HousingWidth,0.5*HousingHeight,-9);
+  BackA := Point(-0.5*HousingWidth,-0.5*HousingHeight,-HousingDepth);
+  BackB := Point(0.5*HousingWidth,-0.5*HousingHeight,-HousingDepth);
+  BackC := Point(0.5*HousingWidth,0.5*HousingHeight,-HousingDepth);
+  BackD := Point(-0.5*HousingWidth,0.5*HousingHeight,-HousingDepth);
   // 正面は枠とレンズの分割面。表示が枠の背後で欠けないようにする。
   RectOnCase(Housing,Bezel,-0.5*HousingWidth,-0.5*HousingHeight,
     -LensHalfWidth,0.5*HousingHeight,0);

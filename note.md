@@ -61,3 +61,10 @@ cmd /c 'call "C:\Program Files (x86)\Embarcadero\Studio\37.0\bin\rsvars.bat" && 
 - ユニットごとに責務と所有権のコメントを整理。最長ユニットは `Escalator_Model.pas` の 633 行。
 - Win64 Debug・Release と配置先 AUF2 を検査。ログは `Win64/BuildLogs/Production*.log` と `Win64/Verification/Production*.log`。配布する本体の SHA-256 は `4C17F9555C05909036C9366AE312DD9E64188D3748FA04154A26B3A2CA145031`。
 - 配布 ZIP とカタログは `Setup` のバッチで生成する。ZIP に README、説明画像、ライセンス全文、共通基盤の由来を含める。
+
+## 2026-12-02 手すりの寸法比
+
+- 握りベルトの中心高さを走路から 46 → 82 モデル単位へ変更。上面は踏面から約 84.5 単位で、35°設定の段差の約 4.3 倍。実機の据付寸法を参考にした。 [日立ビルシステムの据付寸法図](https://www.hbs.co.jp/products/escalator_walkway/new/vxs/pdf/vxs_series.pdf#page=6)
+- 乗降口の折り返しは縦長の楕円。床側の戻り高さを保ち、欄干とベルトで同じ曲線を使用する。ガラス式では先端も半透明にし、表示灯の台座を低い戻り部につなげた。
+- Win64 Debug・Release と配置先 AUF2 を模擬ホストで検査。両端の手すり高さと床からのクリアランス、既存の幅、傾斜、ベルト動作を確認した。配置先 SHA-256 は `66B43D6004A1C11C2B48BF06EA2DCDF1584A413244964655D8C85C5BEBB8B12F`。
+- 承認後、README の画像を差し替え、公開済み v1.0.0 の ZIP とカタログを更新した。カタログの日付は差し替え日（2026-12-02）、本体の XXH3-128 は `5aa8a2a82102be5434b39b729b4b1b2d`。
