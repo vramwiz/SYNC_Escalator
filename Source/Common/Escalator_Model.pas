@@ -1,0 +1,622 @@
+﻿unit Escalator_Model;
+
+// Copyright (c) 2026 VRAMの魔術師
+// SPDX-License-Identifier: GPL-3.0-only
+// 床・筐体・手すりの固定メッシュと、移動する踏段・ベルトの印を生成する。
+
+interface
+
+uses
+  Escalator_Mesh, Escalator_Settings, Escalator_Details;
+
+const
+  MinSteps = 5;
+  DefaultSteps = 20;
+  MaxSteps = 50;
+  StepPitch = 28.0;       // Z 方向の踏段間隔
+  MinIncline = 30;
+  DefaultIncline = 35;
+  MaxIncline = 35;
+
+type
+  TRailPoint = record
+    Position, Normal: TVec3;
+    Distance: Double;
+  end;
+
+  TEscalatorModel = class
+  private
+    FLowerGrade, FUpperGrade, FHalfRise: Single;
+    FLowerComb, FUpperComb, FSkirtTopOffset: Single;
+    FRisePerRun, FBeltTravelScale: Double;
+    FRail: TArray<TRailPoint>;
+    FRailCount: Integer;
+    FReturnStart, FReturnEnd: Double;
+    FFixedMesh, FGlassMesh, FLabels: TMeshBuilder;
+    FSignals: array[TTravelDirection] of TMeshBuilder;
+    FFloorText: array[TLanding] of TFloorText;
+    FFloorLengths: array[TLanding] of Single;
+    FHalfStepWidth, FHalfBodyWidth, FRailX: Single;
+    FGrooves: Integer;
+    FPanel: TPanelKind;
+    FShowBoundary, FShowSignal: Boolean;
+    FColors: TEscalatorPalette;
+    FShellInside, FShellTop, FShellDark, FGlassColor, FUnderside: Cardinal;
+    FFloorEdge, FFloorSeam, FCombSteel, FGrooveWall, FGrooveBottom, FRiser, FBeltMark: Cardinal;
+    function SignalMesh(Direction: TTravelDirection): TMeshBuilder;
+    function DeckY(Z: Single): Single;
+    function DeckSlope(Z: Single): Single;
+    procedure BuildLandings(const Labels: TFloorLabels);
+    procedure BuildHousing;
+    procedure BuildRail;
+    function RailPointAt(Distance: Double): TRailPoint;
+    procedure BuildSteps(Phase: Double; var Mesh: TMeshBuilder);
+    procedure BuildBeltMarks(Travel: Double; var Mesh: TMeshBuilder);
+  public
+    // 段数または傾斜角度（度）を変更したときに走路と固定形状を再構成する。
+    procedure Build(const Settings: TEscalatorSettings);
+    // Travel はオブジェクト先頭からの符号付き Z 移動量。
+    procedure BuildMoving(Travel: Double; var Mesh: TMeshBuilder);
+    property FixedMesh: TMeshBuilder read FFixedMesh;
+    property GlassMesh: TMeshBuilder read FGlassMesh;
+    property LabelMesh: TMeshBuilder read FLabels;
+    property Signals[Direction: TTravelDirection]: TMeshBuilder read SignalMesh;
+  end;
+
+implementation
+
+uses
+  System.Math;
+
+const
+  Transition = 2*StepPitch;
+  Approach = 2.5*StepPitch;
+  PlatformLength = 72.0;
+  GlassOpacity = 0.28;
+  RailOverhang = 14.0;
+  RailHeight = 46.0;
+  RailNose = 17.0;
+  RailHalfWidth = 5.5;
+  RailThickness = 2.5;
+  PanelInset = 1.7;
+  RailSides = 8;
+  RailNoseSegments = 16;
+  NoSurface = $FFFFFFFF;
+
+function Wrap(Value, Period: Double): Double;
+begin
+  Result := Value-Floor(Value/Period)*Period;
+end;
+
+function GradeIntegral(T: Single): Single;
+begin
+  Result := T*T*T*(1-0.5*T);
+end;
+
+function TEscalatorModel.DeckY(Z: Single): Single;
+var
+  FromStart, FromEnd: Single;
+begin
+  FromStart := Z-FLowerGrade;
+  FromEnd := FUpperGrade-Z;
+  if FromStart <= 0 then Exit(FHalfRise);
+  if FromEnd <= 0 then Exit(-FHalfRise);
+  if FromStart < Transition then
+    Exit(FHalfRise-FRisePerRun*Transition*GradeIntegral(FromStart/Transition));
+  if FromEnd < Transition then
+    Exit(-FHalfRise+FRisePerRun*Transition*GradeIntegral(FromEnd/Transition));
+  Result := -Z*FRisePerRun;
+end;
+
+function TEscalatorModel.DeckSlope(Z: Single): Single;
+var
+  T: Single;
+begin
+  T := EnsureRange(Min(Z-FLowerGrade,FUpperGrade-Z)/Transition,0.0,1.0);
+  Result := -FRisePerRun*T*T*(3-2*T);
+end;
+
+procedure Top(var Mesh: TMeshBuilder; Color: Cardinal; X0, X1, Y, Z0, Z1: Single);
+begin
+  Mesh.Face(Color,Vec(X0,Y,Z0),Vec(X1,Y,Z0),Vec(X1,Y,Z1),Vec(X0,Y,Z1));
+end;
+
+procedure EndFace(var Mesh: TMeshBuilder; Color: Cardinal;
+  X0, X1, Y0, Y1, Z: Single; FarEnd: Boolean);
+begin
+  if FarEnd then
+    Mesh.Face(Color,Vec(X0,Y0,Z),Vec(X1,Y0,Z),Vec(X1,Y1,Z),Vec(X0,Y1,Z))
+  else
+    Mesh.Face(Color,Vec(X0,Y0,Z),Vec(X0,Y1,Z),Vec(X1,Y1,Z),Vec(X1,Y0,Z));
+end;
+
+procedure Span(var Mesh: TMeshBuilder; X0, X1, Y0, Y1, Z0, Z1, Height: Single;
+  TopColor, LeftColor, RightColor, BottomColor: Cardinal);
+begin
+  if TopColor <> NoSurface then
+    Mesh.Face(TopColor,Vec(X0,Y0,Z0),Vec(X1,Y0,Z0),Vec(X1,Y1,Z1),Vec(X0,Y1,Z1));
+  Mesh.Face(LeftColor,Vec(X0,Y1,Z1),Vec(X0,Y1+Height,Z1),
+    Vec(X0,Y0+Height,Z0),Vec(X0,Y0,Z0));
+  Mesh.Face(RightColor,Vec(X1,Y0,Z0),Vec(X1,Y0+Height,Z0),
+    Vec(X1,Y1+Height,Z1),Vec(X1,Y1,Z1));
+  if BottomColor <> NoSurface then
+    Mesh.Face(BottomColor,Vec(X0,Y0+Height,Z0),Vec(X0,Y1+Height,Z1),
+      Vec(X1,Y1+Height,Z1),Vec(X1,Y0+Height,Z0));
+end;
+
+procedure TEscalatorModel.BuildLandings(const Labels: TFloorLabels);
+  procedure Landing(End_: TLanding; CombZ, Direction: Single);
+  var
+    Len, Y, EndZ, LabelDepth, Center, LabelStart, LabelEnd, LabelHalfWidth: Single;
+    PanelColor: Cardinal;
+
+    procedure Plate(FromZ, ToZ: Single; Color: Cardinal);
+    var
+      A, B: Single;
+    begin
+      A := CombZ+Direction*FromZ;
+      B := CombZ+Direction*ToZ;
+      Span(FFixedMesh,-FHalfBodyWidth,FHalfBodyWidth,Y,Y,Min(A,B),Max(A,B),
+        25,Color,FFloorEdge,FFloorEdge,FUnderside);
+    end;
+
+    procedure FloorRun(FromZ, ToZ: Single; Color: Cardinal);
+    var
+      I, Segments: Integer;
+    begin
+      Segments := Ceil((ToZ-FromZ)/8);
+      for I := 0 to Segments-1 do
+        Plate(FromZ+(ToZ-FromZ)*I/Segments,FromZ+(ToZ-FromZ)*(I+1)/Segments,Color);
+    end;
+
+  begin
+    Len := FFloorLengths[End_];
+    Y := DeckY(CombZ)-0.35;
+    Plate(0,4,FCombSteel);
+    PanelColor := FCombSteel;
+    if FShowBoundary then PanelColor := FColors[ecBoundary];
+    Plate(4,5.5,PanelColor);
+    Plate(5.5,8,FCombSteel);
+    LabelDepth := Min(24,0.50*(Len-8));
+    Center := 8+0.58*(Len-8);
+    LabelHalfWidth := 0.80*FHalfStepWidth;
+    FloorRun(8,Center-0.5*LabelDepth,FColors[ecFloor]);
+    FloorRun(Center-0.5*LabelDepth,Center+0.5*LabelDepth,NoSurface);
+    FloorRun(Center+0.5*LabelDepth,Len,FColors[ecFloor]);
+    LabelStart := CombZ+Direction*(Center-0.5*LabelDepth);
+    LabelEnd := CombZ+Direction*(Center+0.5*LabelDepth);
+    Top(FFixedMesh,FColors[ecFloor],-FHalfBodyWidth,-LabelHalfWidth,Y,Min(LabelStart,LabelEnd),Max(LabelStart,LabelEnd));
+    Top(FFixedMesh,FColors[ecFloor],LabelHalfWidth,FHalfBodyWidth,Y,Min(LabelStart,LabelEnd),Max(LabelStart,LabelEnd));
+
+    EndZ := CombZ+Direction*Len;
+    EndFace(FFixedMesh,FFloorEdge,-FHalfBodyWidth,FHalfBodyWidth,Y,Y+25,EndZ,Direction>0);
+    EndFace(FFixedMesh,FFloorSeam,-FHalfStepWidth,FHalfStepWidth,Y,Y+2,CombZ,Direction<0);
+
+    FFloorText[End_].AddToMesh(FLabels,Labels[End_],FColors[ecLabel],FColors[ecFloor],End_,
+      CombZ+Direction*Center,Y,2*LabelHalfWidth,LabelDepth);
+    if FShowSignal then
+      AddSignal(FFixedMesh,FSignals,End_,FRailX,CombZ,Y);
+  end;
+begin
+  Landing(ldLower,FLowerComb,-1);
+  Landing(ldUpper,FUpperComb,1);
+end;
+
+procedure TEscalatorModel.BuildHousing;
+  procedure BuildPanel(Left: Boolean);
+  var
+    X0, X1, Z0, Z1, Y0, Y1, StartZ, EndZ, CenterX: Single;
+    LeftColor, RightColor: Cardinal;
+    A, B, C, D: TVec3;
+
+    procedure PanelSection(FromZ, ToZ: Single; OnLanding: Boolean);
+    var
+      I, Segments: Integer;
+    begin
+      Segments := Ceil((ToZ-FromZ)/12);
+      for I := 0 to Segments-1 do
+      begin
+        Z0 := FromZ+(ToZ-FromZ)*I/Segments;
+        Z1 := FromZ+(ToZ-FromZ)*(I+1)/Segments;
+        Y0 := DeckY(Z0);
+        Y1 := DeckY(Z1);
+        Span(FFixedMesh,X0,X1,Y0-RailHeight+PanelInset,Y1-RailHeight+PanelInset,Z0,Z1,
+          4-PanelInset,NoSurface,FShellTop,FShellTop,NoSurface);
+        if (FPanel = pkGlass) and not OnLanding then
+        begin
+          A := Vec(CenterX,Y0-RailHeight+4,Z0);
+          B := Vec(CenterX,Y0-12,Z0);
+          C := Vec(CenterX,Y1-12,Z1);
+          D := Vec(CenterX,Y1-RailHeight+4,Z1);
+          FGlassMesh.Face(FGlassColor,A,B,C,D,GlassOpacity);
+          FGlassMesh.Face(FGlassColor,D,C,B,A,GlassOpacity);
+        end else
+          Span(FFixedMesh,X0,X1,Y0-RailHeight+4,Y1-RailHeight+4,Z0,Z1,
+            RailHeight-16,NoSurface,LeftColor,RightColor,NoSurface);
+        Span(FFixedMesh,X0,X1,Y0-12,Y1-12,Z0,Z1,
+          12-FSkirtTopOffset,NoSurface,FShellDark,FShellDark,NoSurface);
+        if OnLanding then
+          Span(FFixedMesh,X0,X1,Y0-FSkirtTopOffset,Y1-FSkirtTopOffset,Z0,Z1,
+            FSkirtTopOffset,NoSurface,FShellDark,FShellDark,NoSurface);
+      end;
+    end;
+
+    procedure CloseNose(Z, Direction: Single);
+    var
+      K: Integer;
+      Y, PreviousY, PreviousZ, NextY, NextZ, Angle: Single;
+      CenterLeft, CenterRight, A, B, LeftNormal, RightNormal: TVec3;
+    begin
+      Y := DeckY(Z)-RailHeight;
+      PreviousY := Y+PanelInset;
+      PreviousZ := Z;
+      CenterLeft := Vec(X0,Y+RailNose,Z);
+      CenterRight := Vec(X1,Y+RailNose,Z);
+      LeftNormal := Vec(-1,0,0);
+      RightNormal := Vec(1,0,0);
+      for K := 1 to RailNoseSegments do
+      begin
+        Angle := K*Pi/RailNoseSegments;
+        NextY := Y+RailNose-(RailNose-PanelInset)*Cos(Angle);
+        NextZ := Z+Direction*(RailNose-PanelInset)*Sin(Angle);
+        A := Vec(X0,PreviousY,PreviousZ);
+        B := Vec(X0,NextY,NextZ);
+        if Direction > 0 then
+          FFixedMesh.Triangle(LeftColor,CenterLeft,A,B,LeftNormal,LeftNormal,LeftNormal)
+        else
+          FFixedMesh.Triangle(LeftColor,CenterLeft,B,A,LeftNormal,LeftNormal,LeftNormal);
+        A.X := X1;
+        B.X := X1;
+        if Direction > 0 then
+        begin
+          FFixedMesh.Triangle(RightColor,CenterRight,B,A,RightNormal,RightNormal,RightNormal);
+          FFixedMesh.Face(FShellDark,Vec(X0,PreviousY,PreviousZ),Vec(X1,PreviousY,PreviousZ),
+            Vec(X1,NextY,NextZ),Vec(X0,NextY,NextZ));
+        end else
+        begin
+          FFixedMesh.Triangle(RightColor,CenterRight,A,B,RightNormal,RightNormal,RightNormal);
+          FFixedMesh.Face(FShellDark,Vec(X0,NextY,NextZ),Vec(X1,NextY,NextZ),
+            Vec(X1,PreviousY,PreviousZ),Vec(X0,PreviousY,PreviousZ));
+        end;
+        PreviousY := NextY;
+        PreviousZ := NextZ;
+      end;
+      EndFace(FFixedMesh,FShellDark,X0,X1,Y+2*RailNose-PanelInset,Y+RailHeight,Z,Direction>0);
+    end;
+
+  begin
+    CenterX := FRailX;
+    LeftColor := FShellInside;
+    RightColor := FColors[ecPanel];
+    if Left then
+    begin
+      CenterX := -FRailX;
+      LeftColor := FColors[ecPanel];
+      RightColor := FShellInside;
+    end;
+    X0 := CenterX-3.3;
+    X1 := CenterX+3.3;
+    StartZ := FLowerComb-RailOverhang;
+    EndZ := FUpperComb+RailOverhang;
+    PanelSection(StartZ,FLowerComb,True);
+    PanelSection(FLowerComb,FUpperComb,False);
+    PanelSection(FUpperComb,EndZ,True);
+    CloseNose(StartZ,-1);
+    CloseNose(EndZ,1);
+  end;
+
+var
+  I, Segments: Integer;
+  Z0, Z1, Y0, Y1: Single;
+begin
+  Segments := Ceil((FUpperComb-FLowerComb)/12);
+  for I := 0 to Segments-1 do
+  begin
+    Z0 := FLowerComb+(FUpperComb-FLowerComb)*I/Segments;
+    Z1 := FLowerComb+(FUpperComb-FLowerComb)*(I+1)/Segments;
+    Y0 := DeckY(Z0);
+    Y1 := DeckY(Z1);
+    Span(FFixedMesh,-FHalfBodyWidth,FHalfBodyWidth,Y0+12,Y1+12,Z0,Z1,
+      13,NoSurface,FColors[ecBody],FColors[ecBody],FUnderside);
+    Span(FFixedMesh,-FHalfBodyWidth,-FHalfStepWidth,Y0-FSkirtTopOffset,Y1-FSkirtTopOffset,Z0,Z1,
+      12+FSkirtTopOffset,FShellTop,FColors[ecBody],FShellDark,FUnderside);
+    Span(FFixedMesh,FHalfStepWidth,FHalfBodyWidth,Y0-FSkirtTopOffset,Y1-FSkirtTopOffset,Z0,Z1,
+      12+FSkirtTopOffset,FShellTop,FShellDark,FColors[ecBody],FUnderside);
+  end;
+  for I := 0 to 1 do
+  begin
+    Z0 := FLowerComb;
+    if I = 1 then Z0 := FUpperComb;
+    Y0 := DeckY(Z0);
+    EndFace(FFixedMesh,FColors[ecBody],-FHalfBodyWidth,-FHalfStepWidth,Y0-FSkirtTopOffset,Y0+0.15,Z0,I=1);
+    EndFace(FFixedMesh,FColors[ecBody],FHalfStepWidth,FHalfBodyWidth,Y0-FSkirtTopOffset,Y0+0.15,Z0,I=1);
+  end;
+  BuildPanel(True);
+  BuildPanel(False);
+end;
+
+procedure TEscalatorModel.BuildRail;
+var
+  StartZ, EndZ, Z, Y, Slope, Angle, X: Single;
+  I, J, K, Side, Segments, TopEnd, ReturnEnd: Integer;
+  RingCos, RingSin: array[0..RailSides] of Single;
+  A, B, C, D, NA, NB, NC, ND: TVec3;
+
+  procedure AddPoint(const Position, Normal: TVec3);
+  var
+    Delta: TVec3;
+  begin
+    FRail[FRailCount].Position := Position;
+    FRail[FRailCount].Normal := Normal;
+    FRail[FRailCount].Distance := 0;
+    if FRailCount > 0 then
+    begin
+      Delta := Subtract(Position,FRail[FRailCount-1].Position);
+      FRail[FRailCount].Distance := FRail[FRailCount-1].Distance+Sqrt(Dot(Delta,Delta));
+    end;
+    Inc(FRailCount);
+  end;
+
+  procedure RingVertex(Node, Sector: Integer; out Point, Normal: TVec3);
+  var
+    Radial: TVec3;
+  begin
+    Radial := FRail[Node].Normal;
+    Point := Add(FRail[Node].Position,Scale(Radial,RingSin[Sector]*RailThickness));
+    Point.X := X+RingCos[Sector]*RailHalfWidth;
+    Normal := Scale(Radial,RingSin[Sector]/RailThickness);
+    Normal.X := RingCos[Sector]/RailHalfWidth;
+    Normal := Scale(Normal,1/Sqrt(Dot(Normal,Normal)));
+  end;
+
+begin
+  StartZ := FLowerComb-RailOverhang;
+  EndZ := FUpperComb+RailOverhang;
+  Segments := Ceil((EndZ-StartZ)/10);
+  SetLength(FRail,2*Segments+2*RailNoseSegments+1);
+  FRailCount := 0;
+  for I := 0 to Segments do
+  begin
+    Z := StartZ+(EndZ-StartZ)*I/Segments;
+    Slope := DeckSlope(Z);
+    AddPoint(Vec(0,DeckY(Z)-RailHeight,Z),Scale(Vec(0,-1,Slope),1/Sqrt(1+Sqr(Slope))));
+  end;
+  Y := DeckY(EndZ)-RailHeight;
+  for I := 1 to RailNoseSegments do
+  begin
+    Angle := I*Pi/RailNoseSegments;
+    AddPoint(Vec(0,Y+RailNose*(1-Cos(Angle)),EndZ+RailNose*Sin(Angle)),
+      Vec(0,-Cos(Angle),Sin(Angle)));
+  end;
+  TopEnd := FRailCount-1;
+  FReturnStart := FRail[TopEnd].Distance;
+  for I := Segments-1 downto 0 do
+  begin
+    Z := StartZ+(EndZ-StartZ)*I/Segments;
+    Slope := DeckSlope(Z);
+    AddPoint(Vec(0,DeckY(Z)-RailHeight+2*RailNose,Z),
+      Scale(Vec(0,1,-Slope),1/Sqrt(1+Sqr(Slope))));
+  end;
+  ReturnEnd := FRailCount-1;
+  FReturnEnd := FRail[ReturnEnd].Distance;
+  Y := DeckY(StartZ)-RailHeight;
+  for I := 1 to RailNoseSegments do
+  begin
+    Angle := I*Pi/RailNoseSegments;
+    AddPoint(Vec(0,Y+RailNose*(1+Cos(Angle)),StartZ-RailNose*Sin(Angle)),
+      Vec(0,Cos(Angle),-Sin(Angle)));
+  end;
+
+  for K := 0 to RailSides do
+  begin
+    Angle := 2*Pi*K/RailSides;
+    RingCos[K] := Cos(Angle);
+    RingSin[K] := Sin(Angle);
+  end;
+  for Side := -1 to 1 do
+  begin
+    if Side = 0 then Continue;
+    X := Side*FRailX;
+    for J := 0 to FRailCount-2 do
+    begin
+      // 下側の戻り区間は側板の内側に入る。
+      if (J >= TopEnd) and (J < ReturnEnd) then Continue;
+      for K := 0 to RailSides-1 do
+      begin
+        RingVertex(J,K,A,NA);
+        RingVertex(J+1,K,B,NB);
+        RingVertex(J+1,K+1,C,NC);
+        RingVertex(J,K+1,D,ND);
+        FFixedMesh.Triangle(FColors[ecBelt],A,B,C,NA,NB,NC);
+        FFixedMesh.Triangle(FColors[ecBelt],A,C,D,NA,NC,ND);
+      end;
+    end;
+  end;
+end;
+
+function TEscalatorModel.RailPointAt(Distance: Double): TRailPoint;
+var
+  First, Last, Mid: Integer;
+  T: Single;
+begin
+  First := 0;
+  Last := FRailCount-1;
+  Result.Distance := Wrap(Distance,FRail[Last].Distance);
+  while Last-First > 1 do
+  begin
+    Mid := (First+Last) div 2;
+    if FRail[Mid].Distance <= Result.Distance then First := Mid
+    else Last := Mid;
+  end;
+  T := (Result.Distance-FRail[First].Distance)/(FRail[Last].Distance-FRail[First].Distance);
+  Result.Position := Add(FRail[First].Position,
+    Scale(Subtract(FRail[Last].Position,FRail[First].Position),T));
+  Result.Normal := Add(FRail[First].Normal,Scale(Subtract(FRail[Last].Normal,FRail[First].Normal),T));
+end;
+
+procedure TEscalatorModel.BuildBeltMarks(Travel: Double; var Mesh: TMeshBuilder);
+var
+  Length, Spacing, Distance: Double;
+  Marks, I, Side: Integer;
+  A, B: TRailPoint;
+  P0, P1, P2, P3: TVec3;
+begin
+  Length := FRail[FRailCount-1].Distance;
+  Marks := Max(1,Round(Length/44));
+  Spacing := Length/Marks;
+  // 傾斜区間で踏段と同じ移動量になるように、距離の単位を変換する。
+  Distance := Wrap(Travel*FBeltTravelScale,Spacing);
+  for I := 0 to Marks-1 do
+  begin
+    A := RailPointAt(Distance-0.65);
+    B := RailPointAt(Distance+0.65);
+    if ((A.Distance <= FReturnStart) or (A.Distance >= FReturnEnd)) and
+      ((B.Distance <= FReturnStart) or (B.Distance >= FReturnEnd)) then
+    begin
+      P0 := Add(A.Position,Scale(A.Normal,RailThickness+0.12));
+      P1 := P0;
+      P2 := Add(B.Position,Scale(B.Normal,RailThickness+0.12));
+      P3 := P2;
+      for Side := -1 to 1 do
+      begin
+        if Side = 0 then Continue;
+        P0.X := Side*FRailX-2.5;
+        P1.X := Side*FRailX+2.5;
+        P2.X := Side*FRailX+2.5;
+        P3.X := Side*FRailX-2.5;
+        Mesh.Face(FBeltMark,P0,P1,P2,P3);
+      end;
+    end;
+    Distance := Distance+Spacing;
+  end;
+end;
+
+procedure TEscalatorModel.BuildSteps(Phase: Double; var Mesh: TMeshBuilder);
+const
+  GroovePitch = 5.8;
+  GrooveWidth = 1.25;
+  GrooveDepth = 0.62;
+  GrooveBevel = 0.18;
+  Gap = 0.17;
+var
+  I: Integer;
+  StartZ, Z0, Z1, Y, BottomY, X0, X1, LastX, TreadZ, RiserTop: Single;
+begin
+  StartZ := FLowerComb+Phase-StepPitch;
+  while StartZ < FUpperComb do
+  begin
+    Y := DeckY(StartZ+0.5*StepPitch);
+    Z0 := Max(FLowerComb,StartZ+Gap);
+    Z1 := Min(FUpperComb,StartZ+StepPitch-Gap);
+    if Z1-Z0 > 0.002 then
+    begin
+      if StartZ+Gap >= FLowerComb then
+      begin
+        BottomY := Max(Y+1.15,DeckY(StartZ-0.5*StepPitch)+0.55);
+        RiserTop := Y;
+        if FShowBoundary then
+        begin
+          RiserTop := Y+1.05;
+          EndFace(Mesh,FColors[ecBoundary],-FHalfStepWidth,FHalfStepWidth,Y,RiserTop,Z0,False);
+        end;
+        EndFace(Mesh,FRiser,-FHalfStepWidth,FHalfStepWidth,RiserTop,BottomY,Z0,False);
+        Top(Mesh,FGrooveBottom,-FHalfStepWidth,FHalfStepWidth,BottomY-0.06,
+          Max(FLowerComb,StartZ-Gap),Z0);
+      end;
+      EndFace(Mesh,FRiser,-FHalfStepWidth,FHalfStepWidth,Y,Y+1.15,Z1,True);
+      TreadZ := Z0;
+      if FShowBoundary then
+      begin
+        TreadZ := EnsureRange(StartZ+1.7,Z0,Z1);
+        if TreadZ > Z0 then
+          Top(Mesh,FColors[ecBoundary],-FHalfStepWidth,FHalfStepWidth,Y,Z0,TreadZ);
+      end;
+      if Z1 > TreadZ then
+      begin
+        LastX := -FHalfStepWidth;
+        for I := 0 to FGrooves-1 do
+        begin
+          X0 := (I-0.5*(FGrooves-1))*GroovePitch-0.5*GrooveWidth;
+          X1 := X0+GrooveWidth;
+          Top(Mesh,FColors[ecStep],LastX,X0,Y,TreadZ,Z1);
+          Mesh.Face(FGrooveWall,Vec(X0,Y,TreadZ),Vec(X0+GrooveBevel,Y+GrooveDepth,TreadZ),
+            Vec(X0+GrooveBevel,Y+GrooveDepth,Z1),Vec(X0,Y,Z1));
+          Top(Mesh,FGrooveBottom,X0+GrooveBevel,X1-GrooveBevel,Y+GrooveDepth,TreadZ,Z1);
+          Mesh.Face(FGrooveWall,Vec(X1-GrooveBevel,Y+GrooveDepth,TreadZ),Vec(X1,Y,TreadZ),
+            Vec(X1,Y,Z1),Vec(X1-GrooveBevel,Y+GrooveDepth,Z1));
+          LastX := X1;
+        end;
+        Top(Mesh,FColors[ecStep],LastX,FHalfStepWidth,Y,TreadZ,Z1);
+      end;
+    end;
+    StartZ := StartZ+StepPitch;
+  end;
+end;
+
+function TEscalatorModel.SignalMesh(Direction: TTravelDirection): TMeshBuilder;
+begin
+  Result := FSignals[Direction];
+end;
+
+procedure TEscalatorModel.Build(const Settings: TEscalatorSettings);
+var
+  Angle: Double;
+  Steps: Integer;
+  Landing: TLanding;
+  Direction: TTravelDirection;
+begin
+  Steps := EnsureRange(Settings.Steps,MinSteps,MaxSteps);
+  Angle := DegToRad(EnsureRange(Settings.Incline,MinIncline,MaxIncline));
+  FHalfStepWidth := 45;
+  FGrooves := 13;
+  if Settings.Width = ewSingle then
+  begin
+    FHalfStepWidth := 29;
+    FGrooves := 9;
+  end;
+  FHalfBodyWidth := FHalfStepWidth+10;
+  FRailX := FHalfStepWidth+6;
+  for Landing := Low(TLanding) to High(TLanding) do
+    FFloorLengths[Landing] := PlatformLength*Settings.FloorLength[Landing]/DefaultFloorLength;
+  FPanel := Settings.Panel;
+  FShowBoundary := Settings.ShowBoundary;
+  FShowSignal := Settings.ShowSignal;
+  FColors := Settings.Colors;
+  FShellInside := MixColor(FColors[ecPanel],0,0.30);
+  FShellTop := MixColor(FColors[ecPanel],$FFFFFF,0.23);
+  FShellDark := MixColor(FColors[ecPanel],0,0.53);
+  FGlassColor := MixColor(FColors[ecPanel],$72ABB4,0.28);
+  FUnderside := MixColor(FColors[ecBody],0,0.41);
+  FFloorEdge := MixColor(FColors[ecFloor],0,0.40);
+  FFloorSeam := MixColor(FColors[ecFloor],0,0.21);
+  FCombSteel := MixColor(FColors[ecFloor],$FFFFFF,0.25);
+  FGrooveWall := MixColor(FColors[ecStep],0,0.28);
+  FGrooveBottom := MixColor(FColors[ecStep],0,0.45);
+  FRiser := MixColor(FColors[ecStep],0,0.19);
+  FBeltMark := MixColor(FColors[ecBelt],$FFFFFF,0.070);
+  FRisePerRun := Tan(Angle);
+  FBeltTravelScale := 1/Cos(Angle);
+  // 踏面は中央の高さで水平に移動するため、端の最大高さまで側板で覆う。
+  FSkirtTopOffset := Max(9,0.5*StepPitch*FRisePerRun+0.8);
+  FUpperGrade := 0.5*Steps*StepPitch;
+  FLowerGrade := -FUpperGrade;
+  FHalfRise := 0.5*(Steps*StepPitch-Transition)*FRisePerRun;
+  FLowerComb := FLowerGrade-Approach;
+  FUpperComb := FUpperGrade+Approach;
+  FFixedMesh.Clear;
+  FGlassMesh.Clear;
+  FLabels.Clear;
+  for Direction := Low(TTravelDirection) to High(TTravelDirection) do FSignals[Direction].Clear;
+  BuildHousing;
+  BuildLandings(Settings.FloorLabel);
+  BuildRail;
+end;
+
+procedure TEscalatorModel.BuildMoving(Travel: Double; var Mesh: TMeshBuilder);
+begin
+  Mesh.Clear;
+  BuildSteps(Wrap(Travel+0.33*StepPitch,StepPitch),Mesh);
+  BuildBeltMarks(Travel,Mesh);
+end;
+
+end.
