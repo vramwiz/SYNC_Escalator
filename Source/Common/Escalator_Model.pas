@@ -32,7 +32,8 @@ type
     FRail: TArray<TRailPoint>;
     FRailCount: Integer;
     FReturnStart, FReturnEnd: Double;
-    FFixedMesh, FGlassMesh, FLabels: TMeshBuilder;
+    FFixedMesh, FGlassMesh: TMeshBuilder;
+    FLabels: array[TLanding, Boolean] of TMeshBuilder;
     FSignals: array[TTravelDirection] of TMeshBuilder;
     FFloorText: array[TLanding] of TFloorText;
     FFloorLengths: array[TLanding] of Single;
@@ -44,6 +45,7 @@ type
     FShellInside, FShellTop, FShellDark, FGlassColor, FUnderside: Cardinal;
     FFloorEdge, FFloorSeam, FCombSteel, FGrooveWall, FGrooveBottom, FRiser, FBeltMark: Cardinal;
     function SignalMesh(Direction: TTravelDirection): TMeshBuilder;
+    function LabelMesh(Landing: TLanding; Direction: TTravelDirection): TMeshBuilder;
     function DeckY(Z: Single): Single;
     function DeckSlope(Z: Single): Single;
     procedure BuildLandings(const Labels: TFloorLabels);
@@ -59,7 +61,7 @@ type
     procedure BuildMoving(Travel: Double; var Mesh: TMeshBuilder);
     property FixedMesh: TMeshBuilder read FFixedMesh;
     property GlassMesh: TMeshBuilder read FGlassMesh;
-    property LabelMesh: TMeshBuilder read FLabels;
+    property FloorLabels[Landing: TLanding; Direction: TTravelDirection]: TMeshBuilder read LabelMesh;
     property Signals[Direction: TTravelDirection]: TMeshBuilder read SignalMesh;
   end;
 
@@ -163,6 +165,7 @@ procedure TEscalatorModel.BuildLandings(const Labels: TFloorLabels);
   var
     Len, Y, EndZ, LabelDepth, Center, LabelStart, LabelEnd, LabelHalfWidth: Single;
     PanelColor: Cardinal;
+    TowardsUpper: Boolean;
 
     procedure Plate(FromZ, ToZ: Single; Color: Cardinal);
     var
@@ -206,8 +209,12 @@ procedure TEscalatorModel.BuildLandings(const Labels: TFloorLabels);
     EndFace(FFixedMesh,FFloorEdge,-FHalfBodyWidth,FHalfBodyWidth,Y,Y+25,EndZ,Direction>0);
     EndFace(FFixedMesh,FFloorSeam,-FHalfStepWidth,FHalfStepWidth,Y,Y+2,CombZ,Direction<0);
 
-    FFloorText[End_].AddToMesh(FLabels,Labels[End_],FColors[ecLabel],FColors[ecFloor],End_,
-      CombZ+Direction*Center,Y,2*LabelHalfWidth,LabelDepth);
+    for TowardsUpper := False to True do
+    begin
+      FLabels[End_,TowardsUpper].Clear;
+      FFloorText[End_].AddToMesh(FLabels[End_,TowardsUpper],Labels[End_],FColors[ecLabel],
+        FColors[ecFloor],TowardsUpper,CombZ+Direction*Center,Y,2*LabelHalfWidth,LabelDepth);
+    end;
     if FShowSignal then
       AddSignal(FFixedMesh,FSignals,End_,FRailX,CombZ,Y);
   end;
@@ -586,6 +593,15 @@ begin
   Result := FSignals[Direction];
 end;
 
+function TEscalatorModel.LabelMesh(Landing: TLanding; Direction: TTravelDirection): TMeshBuilder;
+var
+  TowardsUpper: Boolean;
+begin
+  // 運転中は上下とも乗客の進行方向に揃え、停止時はそれぞれの乗降口側から読む。
+  TowardsUpper := (Direction = tdUp) or ((Direction = tdStopped) and (Landing = ldLower));
+  Result := FLabels[Landing,TowardsUpper];
+end;
+
 procedure TEscalatorModel.Build(const Settings: TEscalatorSettings);
 var
   Angle: Double;
@@ -633,7 +649,6 @@ begin
   FUpperComb := FUpperGrade+Approach;
   FFixedMesh.Clear;
   FGlassMesh.Clear;
-  FLabels.Clear;
   for Direction := Low(TTravelDirection) to High(TTravelDirection) do FSignals[Direction].Clear;
   BuildHousing;
   BuildLandings(Settings.FloorLabel);

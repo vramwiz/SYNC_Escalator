@@ -18,9 +18,9 @@ type
     FBounds: TRect;
     procedure Update(const Text: string);
   public
-    // 文字のラスタライズは入力変更時のみ。帯状の面を床面に沿わせる。
+    // 文字のラスタライズは入力変更時のみ。TowardsUpper は文字の上端を +Z 側へ向ける。
     procedure AddToMesh(var Mesh: TMeshBuilder; const Text: string; Color, FloorColor: Cardinal;
-      Landing: TLanding; CenterZ, FloorY, AvailableWidth, AvailableDepth: Single);
+      TowardsUpper: Boolean; CenterZ, FloorY, AvailableWidth, AvailableDepth: Single);
   end;
 
 // 乗降口側を向いた灯体と、停止・上り・下りで差し替える表示を追加する。
@@ -152,7 +152,7 @@ begin
 end;
 
 procedure TFloorText.AddToMesh(var Mesh: TMeshBuilder; const Text: string;
-  Color, FloorColor: Cardinal; Landing: TLanding; CenterZ, FloorY, AvailableWidth, AvailableDepth: Single);
+  Color, FloorColor: Cardinal; TowardsUpper: Boolean; CenterZ, FloorY, AvailableWidth, AvailableDepth: Single);
 var
   Scale, Direction, MidX, MidY, HalfW, HalfD, NearZ, FarZ, X0, X1, X, Z0, Z1: Single;
   Row, Index: Integer;
@@ -173,12 +173,12 @@ begin
   HalfW := 0.5*AvailableWidth;
   HalfD := 0.5*AvailableDepth;
   Direction := 1;
-  if Landing = ldUpper then Direction := -1;
   if Length(FSpans) = 0 then
   begin
     Plate(FloorColor,-HalfW,HalfW,-HalfD,HalfD);
     Exit;
   end;
+  if not TowardsUpper then Direction := -1;
   Scale := Min(AvailableWidth/FBounds.Width,AvailableDepth/FBounds.Height);
   MidX := (FBounds.Left+FBounds.Right)*0.5;
   MidY := (FBounds.Top+FBounds.Bottom)*0.5;

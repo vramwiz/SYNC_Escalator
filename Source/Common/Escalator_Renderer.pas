@@ -11,7 +11,7 @@ uses
   Escalator_Settings;
 
 type
-  TMeshPart = (mpFixed, mpMoving, mpSignal, mpLabel, mpGlass);
+  TMeshPart = (mpFixed, mpMoving, mpSignal, mpLabelLower, mpLabelUpper, mpGlass);
   TEscalatorMeshes = array[TMeshPart] of TMeshBuilder;
   TDepthTriangle = record
     Part: TMeshPart;
@@ -212,7 +212,8 @@ begin
   Meshes[mpFixed] := FModel.FixedMesh;
   Meshes[mpMoving] := FMoving;
   Meshes[mpSignal] := FModel.Signals[Direction];
-  Meshes[mpLabel] := FModel.LabelMesh;
+  Meshes[mpLabelLower] := FModel.FloorLabels[ldLower,Direction];
+  Meshes[mpLabelUpper] := FModel.FloorLabels[ldUpper,Direction];
   Meshes[mpGlass] := FModel.GlassMesh;
 
   try
