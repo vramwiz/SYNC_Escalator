@@ -15,6 +15,7 @@ const
   MaxSteps = 50;
   StepPitch = 28.0;       // Z 方向の踏段間隔
   TreadPhaseOffset = 0.33*StepPitch;
+  WalkwayPitch = 62.0;
   PlatformLength = 72.0;
   MinIncline = 30;
   DefaultIncline = 35;
@@ -43,6 +44,8 @@ type
     FHalfStepWidth, FHalfBodyWidth, FRailX: Single;
     FGrooves: Integer;
     FPanel: TPanelKind;
+    FFlat: Boolean;
+    FPitch: Single;
     FShowBoundary, FShowSignal, FShowGround, FShowFoundation, FShowRail: Boolean;
     FSignalTint: Cardinal;
     FColors: TEscalatorPalette;
@@ -61,7 +64,11 @@ type
   public
     // 形状・外観設定を反映する。部品の頂点バッファは次の Build までモデルが保持する。
     procedure Build(const Settings: TEscalatorSettings);
+    // DeckY はモデル長手方向 Z に対応する床または走路の高さ。Y は下向きが正。
     function DeckY(Z: Single): Single;
+    // BuildMoving の原点から下側の乗り口に踏板の中心を合わせるための位相差。
+    function PhaseOffset: Double;
+    property Pitch: Single read FPitch;
     property LowerComb: Single read FLowerComb;
     property UpperComb: Single read FUpperComb;
     property LowerGrade: Single read FLowerGrade;
@@ -123,6 +130,7 @@ function TEscalatorModel.DeckY(Z: Single): Single;
 var
   FromStart, FromEnd: Single;
 begin
+  if FFlat then Exit(0);
   FromStart := Z-FLowerGrade;
   FromEnd := FUpperGrade-Z;
   if FromStart <= 0 then Exit(FHalfRise);
@@ -230,7 +238,7 @@ procedure TEscalatorModel.BuildLandings(const Labels: TFloorLabels);
         FColors[ecFloor],FShowGround,TowardsUpper,CombZ+Direction*Center,Y,2*LabelHalfWidth,LabelDepth);
     end;
     if FShowSignal then
-      AddSignal(FFixedMesh,FSignals,End_,FRailX,CombZ,Y,FSignalTint);
+      AddSignal(FFixedMesh,FSignals,End_,FRailX,CombZ,Y,FSignalTint,FFlat);
   end;
 begin
   Landing(ldLower,FLowerComb,-1);
@@ -248,7 +256,8 @@ procedure TEscalatorModel.BuildHousing;
     var
       I, Segments: Integer;
     begin
-      Segments := Ceil((ToZ-FromZ)/12);
+      if FFlat then Segments := Ceil((ToZ-FromZ)/112)
+      else Segments := Ceil((ToZ-FromZ)/12);
       for I := 0 to Segments-1 do
       begin
         Z0 := FromZ+(ToZ-FromZ)*I/Segments;
@@ -350,7 +359,8 @@ var
 begin
   if FShowFoundation then
   begin
-    Segments := Ceil((FUpperComb-FLowerComb)/12);
+    if FFlat then Segments := 1
+    else Segments := Ceil((FUpperComb-FLowerComb)/12);
     for I := 0 to Segments-1 do
     begin
       Z0 := FLowerComb+(FUpperComb-FLowerComb)*I/Segments;
@@ -417,7 +427,8 @@ var
 begin
   StartZ := FLowerComb-RailOverhang;
   EndZ := FUpperComb+RailOverhang;
-  Segments := Ceil((EndZ-StartZ)/10);
+  if FFlat then Segments := 1
+  else Segments := Ceil((EndZ-StartZ)/10);
   SetLength(FRail,2*Segments+2*RailNoseSegments+1);
   FRailCount := 0;
   for I := 0 to Segments do
@@ -543,23 +554,33 @@ const
   GrooveDepth = 0.62;
   GrooveBevel = 0.18;
   BoundarySideWidth = 2.4;
-  Gap = 0.17;
 var
   I: Integer;
-  StartZ, Z0, Z1, Y, BottomY, X0, X1, LastX, TreadZ, RiserTop, TreadHalfWidth: Single;
+  StartZ, Z0, Z1, Y, BottomY, X0, X1, LastX, TreadZ, RiserTop, TreadHalfWidth, Gap: Single;
 begin
-  StartZ := FLowerComb+Phase-StepPitch;
+  Gap := 0.17;
+  if FFlat then
+  begin
+    Gap := 0.34;
+    Top(Mesh,FGrooveBottom,-FHalfStepWidth,FHalfStepWidth,0.64,FLowerComb,FUpperComb);
+  end;
+  StartZ := FLowerComb+Phase-FPitch;
   while StartZ < FUpperComb do
   begin
     // 踏面の高さは中央の走路位置から求める。床との交点で両端を切り詰める。
-    Y := DeckY(StartZ+0.5*StepPitch);
+    Y := DeckY(StartZ+0.5*FPitch);
     Z0 := Max(FLowerComb,StartZ+Gap);
-    Z1 := Min(FUpperComb,StartZ+StepPitch-Gap);
+    Z1 := Min(FUpperComb,StartZ+FPitch-Gap);
     if Z1-Z0 > 0.002 then
     begin
-      if StartZ+Gap >= FLowerComb then
+      if FFlat then
       begin
-        BottomY := Max(Y+1.15,DeckY(StartZ-0.5*StepPitch)+0.55);
+        if StartZ+Gap >= FLowerComb then
+          Top(Mesh,FGrooveBottom,-FHalfStepWidth,FHalfStepWidth,Y+0.6,
+            Max(FLowerComb,StartZ-Gap),Z0);
+      end else if StartZ+Gap >= FLowerComb then
+      begin
+        BottomY := Max(Y+1.15,DeckY(StartZ-0.5*FPitch)+0.55);
         RiserTop := Y;
         if FShowBoundary then
         begin
@@ -570,9 +591,10 @@ begin
         Top(Mesh,FGrooveBottom,-FHalfStepWidth,FHalfStepWidth,BottomY-0.06,
           Max(FLowerComb,StartZ-Gap),Z0);
       end;
-      EndFace(Mesh,FRiser,-FHalfStepWidth,FHalfStepWidth,Y,Y+1.15,Z1,True);
+      if not FFlat then
+        EndFace(Mesh,FRiser,-FHalfStepWidth,FHalfStepWidth,Y,Y+1.15,Z1,True);
       TreadZ := Z0;
-      if FShowBoundary then
+      if FShowBoundary and not FFlat then
       begin
         TreadZ := EnsureRange(StartZ+1.7,Z0,Z1);
         if TreadZ > Z0 then
@@ -604,7 +626,7 @@ begin
         Top(Mesh,FColors[ecStep],LastX,TreadHalfWidth,Y,TreadZ,Z1);
       end;
     end;
-    StartZ := StartZ+StepPitch;
+    StartZ := StartZ+FPitch;
   end;
 end;
 
@@ -630,12 +652,22 @@ end;
 procedure TEscalatorModel.Build(const Settings: TEscalatorSettings);
 var
   Angle: Double;
+  ApproachDepth: Single;
   Steps: Integer;
   Landing: TLanding;
   Direction: TTravelDirection;
 begin
   Steps := EnsureRange(Settings.Steps,MinSteps,MaxSteps);
+  FFlat := Settings.Flat;
+  FPitch := StepPitch;
+  ApproachDepth := Approach;
   Angle := DegToRad(EnsureRange(Settings.Incline,MinIncline,MaxIncline));
+  if FFlat then
+  begin
+    FPitch := WalkwayPitch;
+    ApproachDepth := FPitch;
+    Angle := 0;
+  end;
   FHalfStepWidth := 45;
   FGrooves := 13;
   if Settings.Width = ewSingle then
@@ -671,11 +703,11 @@ begin
   FBeltTravelScale := 1/Cos(Angle);
   // 踏面は中央の高さで水平に移動するため、端の最大高さまで側板で覆う。
   FSkirtTopOffset := Max(9,0.5*StepPitch*FRisePerRun+0.8);
-  FUpperGrade := 0.5*Steps*StepPitch;
+  FUpperGrade := 0.5*Steps*FPitch;
   FLowerGrade := -FUpperGrade;
-  FHalfRise := 0.5*(Steps*StepPitch-Transition)*FRisePerRun;
-  FLowerComb := FLowerGrade-Approach;
-  FUpperComb := FUpperGrade+Approach;
+  FHalfRise := 0.5*(Steps*FPitch-Transition)*FRisePerRun;
+  FLowerComb := FLowerGrade-ApproachDepth;
+  FUpperComb := FUpperGrade+ApproachDepth;
   FFixedMesh.Clear;
   FGlassMesh[True].Clear;
   FGlassMesh[False].Clear;
@@ -685,10 +717,16 @@ begin
   if FShowRail then BuildRail;
 end;
 
+function TEscalatorModel.PhaseOffset: Double;
+begin
+  if FFlat then Exit(0.33*WalkwayPitch);
+  Result := TreadPhaseOffset;
+end;
+
 procedure TEscalatorModel.BuildMoving(Travel: Double; var Mesh: TMeshBuilder);
 begin
   Mesh.Clear;
-  BuildSteps(Wrap(Travel+TreadPhaseOffset,StepPitch),Mesh);
+  BuildSteps(Wrap(Travel+PhaseOffset,FPitch),Mesh);
   if FShowRail then BuildBeltMarks(Travel,Mesh);
 end;
 

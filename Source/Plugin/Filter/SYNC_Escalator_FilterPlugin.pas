@@ -59,6 +59,7 @@ begin
   FLock.Acquire;
   try
     ReadEscalatorFrame(Video,Settings,Clock,Running);
+    // 描画結果はセッションのバッファにある。再描画で上書きされる前にホストへ渡す。
     Pixels := FRenderer.Render(Width,Height,Settings,Clock,Running);
     if Pixels = nil then Exit;
     Video^.SetImageData(Pixels,Width,Height);
@@ -87,6 +88,7 @@ begin
   end;
 end;
 
+// Video と配下のポインターは今回の呼び出しの間だけ有効。
 function EscalatorProcVideo(Video: PFILTER_PROC_VIDEO): Byte; cdecl;
 var
   Width, Height: Integer;
@@ -116,7 +118,9 @@ begin
   if not TableRegistered then
   begin
     SetupPluginTable(FILTER_FLAG_VIDEO or FILTER_FLAG_INPUT or FILTER_FLAG_USERDATA,
-      'エスカレーター演出','SYNC','エスカレーター演出 / SYNC_Escalator',EscalatorProcVideo,nil);
+      'エスカレーター演出','SYNC',
+      'エスカレーター演出 v1.1.0 / SYNC_Escalator'#13#10+
+      'Copyright (c) 2026 VRAMの魔術師 / GPL-3.0-only',EscalatorProcVideo,nil);
     RegisterEscalatorParameters;
     Result^.Func_Create := EscalatorCreate;
     Result^.Func_Destroy := EscalatorDestroy;

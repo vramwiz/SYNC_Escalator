@@ -8,13 +8,16 @@ interface
 
 uses AviUtl2FilterTypes, Escalator_Scene;
 
+// 名称と選択肢は保存済みプロジェクトからも参照される。
 procedure RegisterEscalatorParameters;
+// Video から現フレームの値を読み、設定と標準速度換算の経過秒数を返す。
+// ホストのポインターは保存せず、背景ファイル名などは文字列にコピーする。
 procedure ReadEscalatorFrame(Video: PFILTER_PROC_VIDEO; out Settings: TSceneSettings;
   out Clock: Double; out Running: Boolean);
 
 implementation
 
-uses System.Math, PluginFilterTable, Escalator_Model, Escalator_Settings;
+uses System.Math, PluginFilterTable, Escalator_Model, Escalator_Settings, Motion_Gaze;
 
 const
   SpeedName = '速度';
@@ -23,15 +26,23 @@ const
   MaxSpeed = 300.0;
   DefaultSeed = 2026;
   DefaultLights = 16;
-  SceneChoices: array[0..1] of TFILTER_ITEM_SELECT_ITEM = (
-    (Name:'駅'; Value:Ord(skStation)), (Name:nil; Value:0));
-  DirectionChoices: array[0..2] of TFILTER_ITEM_SELECT_ITEM = (
+  AutoPanel = 2;
+  HideWhenDifferent = 1;
+  SceneChoices: array[0..4] of TFILTER_ITEM_SELECT_ITEM = (
+    (Name:'駅'; Value:Ord(skStation)), (Name:'商業施設'; Value:Ord(skMall)),
+    (Name:'空港'; Value:Ord(skAirport)), (Name:'動く歩道'; Value:Ord(skWalkway)),
+    (Name:nil; Value:0));
+  DownView = Ord(High(TTravelDirection))+1;
+  DirectionChoices: array[0..3] of TFILTER_ITEM_SELECT_ITEM = (
+    (Name:'上り'; Value:Ord(tdUp)), (Name:'下り'; Value:Ord(tdDown)),
+    (Name:'下り視点'; Value:DownView), (Name:nil; Value:0));
+  WalkwayDirectionChoices: array[0..2] of TFILTER_ITEM_SELECT_ITEM = (
     (Name:'上り'; Value:Ord(tdUp)), (Name:'下り'; Value:Ord(tdDown)), (Name:nil; Value:0));
   WidthChoices: array[0..2] of TFILTER_ITEM_SELECT_ITEM = (
     (Name:'1人幅'; Value:Ord(ewSingle)), (Name:'2人幅'; Value:Ord(ewDouble)),
     (Name:nil; Value:0));
-  PanelChoices: array[0..2] of TFILTER_ITEM_SELECT_ITEM = (
-    (Name:'ガラス式'; Value:Ord(pkGlass)), (Name:'金属式'; Value:Ord(pkMetal)),
+  PanelChoices: array[0..3] of TFILTER_ITEM_SELECT_ITEM = (
+    (Name:'種類に合わせる'; Value:AutoPanel), (Name:'ガラス式'; Value:Ord(pkGlass)), (Name:'金属式'; Value:Ord(pkMetal)),
     (Name:nil; Value:0));
   PartNames: array[TScenePart] of PWideChar = (
     '床・地面','土台','手すり','側壁','天井','照明','周辺景観','遠景',
@@ -47,9 +58,9 @@ type
   TTrackIntegration = (tiPerFrame, tiConstant, tiSection, tiLinear);
 
 var
-  KindItem, DirectionItem, WidthItem, PanelItem: TFILTER_ITEM_SELECT;
+  KindItem, DirectionItem, WalkwayDirectionItem, WidthItem, PanelItem: TFILTER_ITEM_SELECT;
   StepsTrack, EyeHeightTrack, EyeXTrack, VanishingXTrack, VanishingYTrack,
-  SpeedTrack, OffsetTrack, BobTrack, SeedTrack, LightsTrack, InclineTrack,
+  GazeXTrack, GazeYTrack, GazePeriodTrack, SpeedTrack, OffsetTrack, BobTrack, SeedTrack, LightsTrack, InclineTrack,
   BackgroundScaleTrack, BackgroundXTrack, BackgroundYTrack, BackgroundZTrack: TFILTER_ITEM_TRACK;
   BackgroundItem, BoundaryItem: TFILTER_ITEM_CHECK;
   BackgroundColor, StepColor, BoundaryColor, PanelColor: TFILTER_ITEM_COLOR;
@@ -58,6 +69,9 @@ var
   LabelItems: array[TLanding] of TFILTER_ITEM_STRING;
   PartChecks: array[TScenePart] of TFILTER_ITEM_CHECK;
   PartColors: array[TScenePart] of TFILTER_ITEM_COLOR;
+  AirportWallsRule, AirportWallColorRule, AirportStairsRule, AirportStairsColorRule: TFILTER_ITEM_HIDE_RULE;
+  WalkwayInclineRule, WalkwayStairsRule, WalkwayStairsColorRule, WalkwayUpperFloorRule,
+  WalkwayEscalatorDirectionRule, EscalatorWalkwayDirectionRule: TFILTER_ITEM_HIDE_RULE;
 
 procedure AddRGB(var Item: TFILTER_ITEM_COLOR; Name: PWideChar; Color: Cardinal);
 begin
@@ -81,7 +95,11 @@ begin
   AddTrack(EyeXTrack,'視点中心X',0,-1.5,1.5,0.01);
   AddTrack(VanishingXTrack,'消失点X',0,-45,45,0.1);
   AddTrack(VanishingYTrack,'消失点Y',DefaultVanishingY,-45,45,0.1);
+  AddTrack(GazeXTrack,'見渡し角度X',DefaultGazeX,0,MaxGazeAngleX,0.1);
+  AddTrack(GazeYTrack,'見渡し角度Y',DefaultGazeY,0,MaxGazeAngleY,0.1);
+  AddTrack(GazePeriodTrack,'見渡し周期',DefaultGazePeriod,MinGazePeriod,MaxGazePeriod,0.1);
   AddSelect(DirectionItem,'昇降方向',Ord(tdUp),@DirectionChoices[0]);
+  AddSelect(WalkwayDirectionItem,'進行方向',Ord(tdUp),@WalkwayDirectionChoices[0]);
   AddTrack(SpeedTrack,SpeedName,StandardSpeed,MinSpeed,MaxSpeed,1);
   AddTrack(OffsetTrack,'開始オフセット(秒)',0,0,3600,0.01);
   AddTrack(BobTrack,'上下動の強さ',100,0,250,1);
@@ -106,7 +124,7 @@ begin
 
   AddGroup(MachineGroup,'エスカレーター詳細',0);
   AddTrack(InclineTrack,'傾斜角度',DefaultIncline,MinIncline,MaxIncline,1);
-  AddSelect(PanelItem,'側板の種類',Ord(pkMetal),@PanelChoices[0]);
+  AddSelect(PanelItem,'側板の種類',AutoPanel,@PanelChoices[0]);
   for Landing := Low(TLanding) to High(TLanding) do
     AddString(LabelItems[Landing],LabelNames[Landing],DefaultLabels[Landing]);
   AddCheck(BoundaryItem,'ステップ境界線',1);
@@ -117,6 +135,16 @@ begin
   AddGroup(AmountGroup,'自動生成',0);
   AddTrack(SeedTrack,'シード値',DefaultSeed,0,999999,1);
   AddTrack(LightsTrack,'照明の生成数',DefaultLights,0,80,1);
+  AddHideRule(AirportWallsRule,PartNames[spSideWall],'種類',Ord(skAirport));
+  AddHideRule(AirportWallColorRule,PartColorNames[spSideWall],'種類',Ord(skAirport));
+  AddHideRule(AirportStairsRule,PartNames[spStairs],'種類',Ord(skAirport));
+  AddHideRule(AirportStairsColorRule,PartColorNames[spStairs],'種類',Ord(skAirport));
+  AddHideRule(WalkwayInclineRule,'傾斜角度','種類',Ord(skWalkway));
+  AddHideRule(WalkwayStairsRule,PartNames[spStairs],'種類',Ord(skWalkway));
+  AddHideRule(WalkwayStairsColorRule,PartColorNames[spStairs],'種類',Ord(skWalkway));
+  AddHideRule(WalkwayUpperFloorRule,LabelNames[ldUpper],'種類',Ord(skWalkway));
+  AddHideRule(WalkwayEscalatorDirectionRule,'昇降方向','種類',Ord(skWalkway));
+  AddHideRule(EscalatorWalkwayDirectionRule,'進行方向','種類',Ord(skWalkway),HideWhenDifferent);
 end;
 
 
@@ -233,7 +261,6 @@ var
   Landing: TLanding;
   Part: TScenePart;
 begin
-  // 新しい施設の種類を増やすときはセレクタと BuildWorld を合わせて拡張する。
   Settings.World.Kind := skStation;
   if InRange(KindItem.Value,Ord(Low(TSceneKind)),Ord(High(TSceneKind))) then
     Settings.World.Kind := TSceneKind(KindItem.Value);
@@ -251,7 +278,9 @@ begin
     Width := ewDouble;
     if WidthItem.Value = Ord(ewSingle) then Width := ewSingle;
     Panel := pkMetal;
-    if PanelItem.Value = Ord(pkGlass) then Panel := pkGlass;
+    if (PanelItem.Value = Ord(pkGlass)) or
+      ((PanelItem.Value = AutoPanel) and (Settings.World.Kind in [skMall,skAirport,skWalkway])) then Panel := pkGlass;
+    Flat := Settings.World.Kind = skWalkway;
     ShowSignal := Settings.World.Parts[spSignal].Enabled;
     SignalTint := Settings.World.Parts[spSignal].Color;
     ShowBoundary := BoundaryItem.Value <> 0;
@@ -264,6 +293,7 @@ begin
       if Settings.World.Parts[spFloorLabel].Enabled then
         FloorLabel[Landing] := string(LabelItems[Landing].Value);
     end;
+    if Flat then FloorLabel[ldUpper] := FloorLabel[ldLower];
     Colors[ecStep] := ReadRGB(StepColor);
     Colors[ecBoundary] := ReadRGB(BoundaryColor);
     Colors[ecBelt] := Settings.World.Parts[spRail].Color;
@@ -279,7 +309,19 @@ begin
   Settings.VanishingY := Limited(VanishingYTrack.Value,-45,45,DefaultVanishingY);
   Settings.Bob := Limited(BobTrack.Value,0,250,100)/100;
   Settings.Direction := tdUp;
-  if DirectionItem.Value = Ord(tdDown) then Settings.Direction := tdDown;
+  Settings.ReversePlayback := False;
+  if Settings.World.Kind = skWalkway then
+  begin
+    if WalkwayDirectionItem.Value = Ord(tdDown) then Settings.Direction := tdDown;
+  end else
+    case DirectionItem.Value of
+      Ord(tdDown):
+        begin
+          Settings.Direction := tdDown;
+          Settings.ReversePlayback := True;
+        end;
+      DownView: Settings.Direction := tdDown;
+    end;
   Settings.Background := BackgroundItem.Value <> 0;
   Settings.BackgroundColor := ReadRGB(BackgroundColor);
   Settings.BackgroundPath := string(BackgroundFile.Value);
@@ -289,6 +331,10 @@ begin
   Settings.BackgroundZ := Limited(BackgroundZTrack.Value,-40,40,0)*UnitsPerMeter;
 
   Time := Limited(Video^.Object_^.Time,0,1E9,0);
+  // 速度トラックで積分する前の秒数を使い、途中停止中も見渡しを続ける。
+  Settings.Gaze := EvaluateGaze(Time,Limited(GazePeriodTrack.Value,MinGazePeriod,MaxGazePeriod,DefaultGazePeriod),
+    Limited(GazeXTrack.Value,0,MaxGazeAngleX,DefaultGazeX),
+    Limited(GazeYTrack.Value,0,MaxGazeAngleY,DefaultGazeY));
   FPS := 30;
   if (Video^.Scene <> nil) and (Video^.Scene^.Rate > 0) and
     (Video^.Scene^.Scale > 0) then FPS := Video^.Scene^.Rate/Video^.Scene^.Scale;

@@ -18,6 +18,7 @@ type
 
   TEscalatorSettings = record
     Steps, Incline: Integer;
+    Flat: Boolean;
     Width: TEscalatorWidth;
     Panel: TPanelKind;
     ShowSignal, ShowBoundary, ShowGround, ShowFoundation, ShowRail: Boolean;
@@ -50,7 +51,7 @@ uses
 function TEscalatorSettings.SameAs(const Other: TEscalatorSettings): Boolean;
 begin
   Result := (Steps = Other.Steps) and (Incline = Other.Incline) and
-    (Width = Other.Width) and (Panel = Other.Panel) and
+    (Flat = Other.Flat) and (Width = Other.Width) and (Panel = Other.Panel) and
     (ShowSignal = Other.ShowSignal) and (ShowBoundary = Other.ShowBoundary) and
     (ShowGround = Other.ShowGround) and (ShowFoundation = Other.ShowFoundation) and
     (ShowRail = Other.ShowRail) and (SignalTint = Other.SignalTint) and

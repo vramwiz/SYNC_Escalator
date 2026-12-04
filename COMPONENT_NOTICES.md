@@ -1,14 +1,17 @@
-# ライセンスと共通基盤の由来
+﻿# ライセンスと共通基盤の由来
 
 エスカレーター演出（SYNC_Escalator） Copyright (c) 2026 VRAMの魔術師
 
-本体と自作の Delphi 用 SDK のソースコードは GNU General Public License v3.0（GPL-3.0-only）です。全文は [LICENSE](LICENSE) を参照してください。
+本体、同梱の Delphi 用 SDK、配布スクリプトは GNU General Public License v3.0（SPDX: GPL-3.0-only）です。ライセンスの全文は [LICENSE](LICENSE) にあります。
 
-- **SYNC_WeatherFX** から Delphi プロジェクト設定、DLL 登録、フィルターテーブル処理を継承しました。
-- **SYNC_StandFan** から Delphi 用 SDK を継承しました。
+## 共通基盤
 
-- **SYNC_StepScene** から透視投影と深度バッファを使う描画処理、視点と速度トラックの扱いを継承しました。
+- **SYNC_WeatherFX** から Delphi プロジェクト設定、DLL 登録、フィルターテーブル処理を継承しました。フィルターテーブル処理は Syncroh2、SYNC_Lyrics、SYNC_Mine 由来の共通基盤です。
+- **SYNC_StandFan** から AviUtl2 用の Delphi SDK 宣言を継承しました。
+- **SYNC_StepScene** から透視投影と深度バッファを使う描画処理、カメラ経路、速度トラック積算の実装を流用しました。
 
-本体は Delphi RTL、Windows GDI、Windows Imaging Component を使用します。フロア表示の字形は Windows にインストールされているフォントから取得します。
+本体は Delphi RTL、Windows GDI、Windows Imaging Component を使用します。フロア表示や案内板の字形は Windows にインストールされているフォントから取得します。配布資料のシーン画像は本プラグインの描画結果です。
 
-配布 ZIP には GNU GPL v3.0 の全文と本書を同梱しています。v1.0.0 の対応ソースは [GitHub の v1.0.0 タグ](https://github.com/vramwiz/SYNC_Escalator/tree/v1.0.0) から取得できます。
+## 対応ソース
+
+配布 ZIP にはライセンス全文と本書が入っています。v1.1.0 の対応ソースは [GitHub の v1.1.0 タグ](https://github.com/vramwiz/SYNC_Escalator/tree/v1.1.0) から取得できます。

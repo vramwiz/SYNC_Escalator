@@ -27,7 +27,7 @@ type
 
 // 乗降口側を向いた灯体と、停止・上り・下りで差し替える表示を追加する。
 procedure AddSignal(var Housing: TMeshBuilder; var Displays: array of TMeshBuilder;
-  Landing: TLanding; RailX, CombZ, FloorY: Single; Tint: Cardinal);
+  Landing: TLanding; RailX, CombZ, FloorY: Single; Tint: Cardinal; Flat: Boolean);
 
 implementation
 
@@ -233,7 +233,7 @@ begin
 end;
 
 procedure AddSignal(var Housing: TMeshBuilder; var Displays: array of TMeshBuilder;
-  Landing: TLanding; RailX, CombZ, FloorY: Single; Tint: Cardinal);
+  Landing: TLanding; RailX, CombZ, FloorY: Single; Tint: Cardinal; Flat: Boolean);
 const
   Bezel = $3D494E;
   LensOff = $161D20;
@@ -279,7 +279,7 @@ var
     V := -LensHalfHeight+(Row+0.5)*LensStepY;
     if Entering then
     begin
-      V := Direction*V;
+      if not Flat then V := Direction*V;
       if ((V >= -4) and (V < 0.15) and (Abs(U) <= 1.15)) or
         ((V >= 0.15) and (V <= 4.3) and (Abs(U) <= 3.75*(4.3-V)/4.15)) then
         Result := Green;

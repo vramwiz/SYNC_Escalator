@@ -1,9 +1,9 @@
-# SYNC_Escalator の ZIP 作成
+﻿# SYNC_Escalator の配布 ZIP
 
-`make_release_zip.bat` は配置済みの `SYNC_Escalator.auf2` と利用案内を `SYNC_Escalator.zip` にまとめ、カタログの末尾バージョンに本体の XXH3-128 を記録します。標準の参照先は `C:\ProgramData\aviutl2\Plugin\SYNC_Escalator` です。
+`make_release_zip.bat` は `SYNC_Escalator.auf2`、利用案内、シーン画像、GPL ライセンス全文、共通基盤の通知を `SYNC_Escalator.zip` にまとめます。AUF2 の製品バージョンに合うカタログ末尾の項目へ、配布する AUF2 の XXH3-128 を記録します。
 
-1. [xxHash 公式配布の Windows x64 版](https://github.com/Cyan4973/xxHash/releases/tag/v0.8.4) の `xxhsum.exe` を `Win64\Dependencies\xxHash-0.8.4\xxhsum.exe` に置くか、PATH へ登録します。
-2. カタログの対象バージョンと公開日を設定します。初回は `v1.0.0` です。
-3. `Setup\make_release_zip.bat` を実行します。参照先を指定する場合は `-ReleaseDirectory`、ハッシュツールを指定する場合は `-XxhsumPath` を使います。
+1. [xxHash の Windows x64 版](https://github.com/Cyan4973/xxHash/releases/tag/v0.8.4) の `xxhsum.exe` を `Win64\Dependencies\xxHash-0.8.4\` に置くか、PATH に登録します。
+2. `SYNC_Escalator.catalog.json` の末尾に公開バージョンと公開日を追加します。既存バージョンの項目は残します。
+3. `make_release_zip.bat` を実行します。AUF2 の標準参照先は `C:\ProgramData\aviutl2\Plugin\SYNC_Escalator` です。参照先とハッシュツールは、それぞれ `-ReleaseDirectory` と `-XxhsumPath` で指定できます。
 
-ZIP の `SYNC_Escalator` フォルダーには、AUF2、README、画像、`LICENSE`、`COMPONENT_NOTICES.md` が入ります。GitHub Releases には ZIP とカタログ JSON を登録します。
+GitHub Releases には ZIP と更新したカタログ JSON を添付します。

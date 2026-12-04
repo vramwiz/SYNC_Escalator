@@ -60,12 +60,9 @@ try {
         throw 'The catalog install paths must match the ZIP root and plugin directory.'
     }
     if (@($entry.version).Count -eq 0) { throw 'The catalog must contain a release version.' }
-    if ($entry.version[0].version -cne 'v1.0.0') {
-        throw 'The first public SYNC_Escalator version must be v1.0.0.'
-    }
-    $version = $catalog[0].version[-1]
+    $version = $entry.version[-1]
     $releaseDate = [datetime]::MinValue
-    if ([string]::IsNullOrWhiteSpace($version.version) -or
+    if ($version.version -cnotmatch '^v\d+\.\d+\.\d+$' -or
         @($entry.version | Where-Object version -ceq $version.version).Count -ne 1 -or
         -not [datetime]::TryParseExact($version.release_date, 'yyyy-MM-dd',
             [Globalization.CultureInfo]::InvariantCulture,
@@ -81,8 +78,12 @@ try {
         throw 'The AUF2 XXH3_128 must be empty or contain exactly 32 hexadecimal digits.'
     }
 
-    # Hash the same AUF2 bytes that will go into the ZIP.
+    # ZIP に入れるコピーで製品バージョンとハッシュを確かめる。
     Copy-Item -LiteralPath $pluginPath -Destination $tempPlugin
+    $productVersion = [Diagnostics.FileVersionInfo]::GetVersionInfo($tempPlugin).ProductVersion
+    if ("v$productVersion" -cne $version.version) {
+        throw "The AUF2 product version '$productVersion' does not match catalog version '$($version.version)'."
+    }
     $hashOutput = & $XxhsumPath -H128 --tag $tempPlugin
     if ($LASTEXITCODE -ne 0 -or ($hashOutput -join "`n") -notmatch ' = ([0-9a-f]{32})\s*\z') {
         throw 'Could not calculate the AUF2 XXH3-128 hash.'
@@ -94,7 +95,10 @@ try {
         'README.md' = Join-Path $projectDir 'README.md'
         'LICENSE' = Join-Path $projectDir 'LICENSE'
         'COMPONENT_NOTICES.md' = Join-Path $projectDir 'COMPONENT_NOTICES.md'
-        'Sample/escalator-views.png' = Join-Path $projectDir 'Sample\escalator-views.png'
+        'Sample/station.png' = Join-Path $projectDir 'Sample\station.png'
+        'Sample/mall.png' = Join-Path $projectDir 'Sample\mall.png'
+        'Sample/airport.png' = Join-Path $projectDir 'Sample\airport.png'
+        'Sample/moving-walkway.png' = Join-Path $projectDir 'Sample\moving-walkway.png'
     }
     foreach ($file in $packageFiles.Values) {
         if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { throw "Package file not found: $file" }

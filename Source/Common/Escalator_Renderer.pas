@@ -9,7 +9,7 @@
 interface
 
 uses AviUtl2FilterTypes, Escalator_Settings, Escalator_Scene, Escalator_Mesh,
-  Escalator_Model, Escalator_World, Escalator_Image;
+  Escalator_Model, Escalator_World, Escalator_Image, Motion_Gaze;
 
 type
   TSurface = (sfSolid, sfOpening, sfTexture, sfGlass);
@@ -21,8 +21,8 @@ type
 
   TEscalatorRenderer = class
   private
-    FMain, FOpposite: TEscalatorModel;
-    FMainMoving, FOppositeMoving, FConcourse: TMeshBuilder;
+    FMain, FOpposite, FContinuation: TEscalatorModel;
+    FMainMoving, FOppositeMoving, FContinuationMoving, FConcourse, FAirportExit: TMeshBuilder;
     FWorld: TStationWorld;
     FMeshValid: Boolean;
     FWorldSettings: TWorldSettings;
@@ -35,13 +35,15 @@ type
     FImageZ, FGlassCut: Single;
     FImageTint: Cardinal;
     procedure UpdateWorld(const Settings: TWorldSettings; OpenLandings: Boolean);
-    procedure SetCamera(const Pose: TScenePose);
+    procedure SetCamera(const Pose: TScenePose; const Gaze: TGazeOffset);
     procedure Clear(const Settings: TSceneSettings);
     procedure DrawMesh(const Mesh: TMeshBuilder; OffsetX: Single; Surface: TSurface;
       OffsetY: Single = 0; OffsetZ: Single = 0; ForwardSign: Single = 1);
     procedure DrawQuad(const A, B, C, D: TVec3; Surface: TSurface);
     procedure DrawTriangle(const A, B, C: TCameraVertex; Color: Cardinal; Surface: TSurface);
     procedure Rasterize(const A, B, C: TCameraVertex; Color: Cardinal; Surface: TSurface);
+    procedure DrawFlight(Model: TEscalatorModel; const Moving: TMeshBuilder;
+      Signal, Labels: TTravelDirection; X, Y: Single; ForwardSign: Integer);
     procedure DrawGlass;
     procedure DrawOpening(EndZ: Single);
     procedure DrawBackground(const Settings: TSceneSettings; const Pose: TScenePose; EndZ: Single);
@@ -55,7 +57,7 @@ type
 
 implementation
 
-uses System.Math, System.SysUtils, Escalator_Concourse;
+uses System.Math, System.SysUtils, Escalator_Concourse, Escalator_Mall, Escalator_Airport, Escalator_Walkway;
 
 const
   NearPlane: Single = 8.5;
@@ -67,7 +69,8 @@ type
   PVertex = ^TVertexColorNorm;
   TGlassPane = record
     Mesh: TMeshBuilder;
-    Center, Offset: Single;
+    Center, OffsetX, OffsetY: Single;
+    ForwardSign: Integer;
   end;
 
 function PixelBound(Position: Double; Limit: Integer): Integer; inline;
@@ -121,6 +124,7 @@ end;
 
 destructor TEscalatorRenderer.Destroy;
 begin
+  FContinuation.Free;
   FOpposite.Free;
   FMain.Free;
   inherited;
@@ -141,21 +145,39 @@ begin
     begin
       Other := Settings.Machine;
       Other.Colors[ecPanel] := Settings.Parts[spOpposite].Color;
-      FOpposite.Build(Other);
+      if Settings.Kind <> skAirport then FOpposite.Build(Other);
+      if Settings.Kind in [skMall,skAirport] then
+      begin
+        if FContinuation = nil then FContinuation := TEscalatorModel.Create;
+        Other.FloorLabel[ldLower] := '';
+        Other.FloorLabel[ldUpper] := '';
+        FContinuation.Build(Other);
+      end;
     end;
   end;
-  BuildWorld(Settings,FMain,OpenLandings,FWorld);
+  case Settings.Kind of
+    skStation: BuildWorld(Settings,FMain,OpenLandings,FWorld);
+    skMall, skAirport: BuildMallWorld(Settings,FMain,OpenLandings,FWorld);
+    skWalkway: BuildWalkwayWorld(Settings,FMain,OpenLandings,FWorld);
+  end;
   FConcourse.Clear;
+  FAirportExit.Clear;
   if OpenLandings and Settings.Parts[spDistant].Enabled then
     case Settings.Kind of
-      skStation: BuildConcourse(FConcourse,Settings,FWorld.CeilingHeight,
+      skStation, skWalkway: BuildConcourse(FConcourse,Settings,FWorld.CeilingHeight,
         (FWorld.LandingRightX-FWorld.LandingLeftX)*0.5);
+      skMall: BuildMallBackdrop(FConcourse,Settings,(FWorld.LandingRightX-FWorld.LandingLeftX)*0.5);
+      skAirport:
+        begin
+          BuildAirportBackdrop(FConcourse,Settings,(FWorld.LandingRightX-FWorld.LandingLeftX)*0.5,True);
+          BuildAirportBackdrop(FAirportExit,Settings,(FWorld.LandingRightX-FWorld.LandingLeftX)*0.5,False);
+        end;
     end;
   FWorldSettings := Settings;
   FMeshValid := True;
 end;
 
-procedure TEscalatorRenderer.SetCamera(const Pose: TScenePose);
+procedure TEscalatorRenderer.SetCamera(const Pose: TScenePose; const Gaze: TGazeOffset);
 var
   Pitch, Yaw, SP, CP, SY, CY: Double;
   Basis: TVec3;
@@ -166,7 +188,9 @@ begin
   Pitch := ArcTan(Pose.VanishingY*FHeight/(100*FFocal));
   SinCos(Pitch,SP,CP);
   Yaw := ArcTan(-Pose.VanishingX*FWidth*CP/(100*FFocal));
-  SinCos(Yaw,SY,CY);
+  // 元の消失点から求めた方向にだけ相対角を足し、視点位置には反映しない。
+  if Gaze.Pitch <> 0 then SinCos(Pitch+DegToRad(Gaze.Pitch),SP,CP);
+  SinCos(Yaw+DegToRad(Gaze.Yaw),SY,CY);
   Basis := Vec(Pose.ForwardSign*SY,0,Pose.ForwardSign*CY);
   FRight := Vec(Pose.ForwardSign*CY,0,-Pose.ForwardSign*SY);
   FForward := Add(Scale(Basis,CP),Vec(0,-SP,0));
@@ -468,29 +492,51 @@ begin
   DrawTriangle(V0,V2,V3,0,Surface);
 end;
 
+procedure TEscalatorRenderer.DrawFlight(Model: TEscalatorModel; const Moving: TMeshBuilder;
+  Signal, Labels: TTravelDirection; X, Y: Single; ForwardSign: Integer);
+var
+  Landing: TLanding;
+begin
+  DrawMesh(Model.FixedMesh,X,sfSolid,Y,0,ForwardSign);
+  DrawMesh(Moving,X,sfSolid,Y,0,ForwardSign);
+  DrawMesh(Model.Signals[Signal],X,sfSolid,Y,0,ForwardSign);
+  for Landing := Low(TLanding) to High(TLanding) do
+    DrawMesh(Model.FloorLabels[Landing,Labels],X,sfSolid,Y,0,ForwardSign);
+end;
+
 procedure TEscalatorRenderer.DrawGlass;
 var
-  Panes: array[0..3] of TGlassPane;
+  Panes: array[0..7] of TGlassPane;
   Count, I, J: Integer;
   Swap: TGlassPane;
 
-  procedure AddPane(const Mesh: TMeshBuilder; Center, Offset: Single);
+  procedure AddPane(const Mesh: TMeshBuilder; Center, X, Y: Single; ForwardSign: Integer);
   begin
     if Mesh.Count = 0 then Exit;
     Panes[Count].Mesh := Mesh;
-    Panes[Count].Center := Center+Offset;
-    Panes[Count].Offset := Offset;
+    Panes[Count].Center := ForwardSign*Center+X;
+    Panes[Count].OffsetX := X;
+    Panes[Count].OffsetY := Y;
+    Panes[Count].ForwardSign := ForwardSign;
     Inc(Count);
+  end;
+
+  procedure AddFlightPanes(Model: TEscalatorModel; X, Y: Single; ForwardSign: Integer);
+  begin
+    AddPane(Model.GlassMesh[True],-Model.RailX,X,Y,ForwardSign);
+    AddPane(Model.GlassMesh[False],Model.RailX,X,Y,ForwardSign);
   end;
 
 begin
   Count := 0;
-  AddPane(FMain.GlassMesh[True],-FMain.RailX,0);
-  AddPane(FMain.GlassMesh[False],FMain.RailX,0);
-  if FWorldSettings.Parts[spOpposite].Enabled then
+  AddFlightPanes(FMain,0,0,1);
+  if FWorld.HasOppositeFlight then
+    AddFlightPanes(FOpposite,FWorld.OppositeX,0,FWorld.OppositeForwardSign);
+  if FWorld.ContinuationRise > 0 then
   begin
-    AddPane(FOpposite.GlassMesh[True],-FOpposite.RailX,FWorld.OppositeX);
-    AddPane(FOpposite.GlassMesh[False],FOpposite.RailX,FWorld.OppositeX);
+    AddFlightPanes(FContinuation,FWorld.ContinuationX,-FWorld.ContinuationRise,FWorld.OppositeForwardSign);
+    if FWorld.HasLowerContinuation then
+      AddFlightPanes(FContinuation,FWorld.ContinuationX,FWorld.ContinuationRise,FWorld.OppositeForwardSign);
   end;
   // 同じ視線に重なる欄干は平行な面なので、X 方向の距離で順序が確定する。
   for I := 1 to Count-1 do
@@ -504,7 +550,8 @@ begin
       Dec(J);
     end;
   end;
-  for I := 0 to Count-1 do DrawMesh(Panes[I].Mesh,Panes[I].Offset,sfGlass);
+  for I := 0 to Count-1 do
+    DrawMesh(Panes[I].Mesh,Panes[I].OffsetX,sfGlass,Panes[I].OffsetY,0,Panes[I].ForwardSign);
 end;
 
 procedure TEscalatorRenderer.DrawOpening(EndZ: Single);
@@ -545,10 +592,11 @@ function TEscalatorRenderer.Render(Width, Height: Integer; const Settings: TScen
   Clock: Double; Running: Boolean): PPIXEL_RGBA;
 var
   Pose: TScenePose;
+  Concourse: ^TMeshBuilder;
   EndZ: Single;
   ShowBackdrop, ShowConcourse: Boolean;
   I: Integer;
-  Landing: TLanding;
+  OppositeLabels: TTravelDirection;
 begin
   Result := nil;
   if (Width <= 0) or (Height <= 0) or (Width > MaxDimension) or (Height > MaxDimension) or
@@ -560,9 +608,11 @@ begin
   FTexture.Update(Settings.BackgroundPath);
   UpdateWorld(Settings.World,FTexture.Width = 0);
   ShowBackdrop := Settings.World.Parts[spDistant].Enabled and (FTexture.Width > 0);
-  ShowConcourse := Settings.Background and (FConcourse.Count > 0);
   Pose := ScenePose(Settings,FMain,Clock,Running);
-  SetCamera(Pose);
+  Concourse := @FConcourse;
+  if (Settings.World.Kind = skAirport) and (Pose.ForwardSign < 0) then Concourse := @FAirportExit;
+  ShowConcourse := Settings.Background and (Concourse^.Count > 0);
+  SetCamera(Pose,Settings.Gaze);
   FGlassCut := 0;
   Clear(Settings);
   if Settings.Background and not ShowConcourse then
@@ -570,26 +620,35 @@ begin
     DrawOpening(FWorld.LowerZ);
     DrawOpening(FWorld.UpperZ);
   end;
-  DrawMesh(FMain.FixedMesh,0,sfSolid);
   FMain.BuildMoving(Pose.TreadTravel,FMainMoving);
-  DrawMesh(FMainMoving,0,sfSolid);
-  DrawMesh(FMain.Signals[Pose.MainSignal],0,sfSolid);
-  for Landing := Low(TLanding) to High(TLanding) do
-    DrawMesh(FMain.FloorLabels[Landing,Settings.Direction],0,sfSolid);
-  if Settings.World.Parts[spOpposite].Enabled then
+  DrawFlight(FMain,FMainMoving,Pose.MainSignal,Settings.Direction,0,0,1);
+  if FWorld.HasOppositeFlight then
   begin
-    DrawMesh(FOpposite.FixedMesh,FWorld.OppositeX,sfSolid);
     FOpposite.BuildMoving(-Pose.TreadTravel,FOppositeMoving);
-    DrawMesh(FOppositeMoving,FWorld.OppositeX,sfSolid);
-    DrawMesh(FOpposite.Signals[Pose.OppositeSignal],FWorld.OppositeX,sfSolid);
-    for Landing := Low(TLanding) to High(TLanding) do
-      DrawMesh(FOpposite.FloorLabels[Landing,Settings.Direction],FWorld.OppositeX,sfSolid);
+    OppositeLabels := Settings.Direction;
+    if (FWorld.OppositeForwardSign < 0) or (Settings.World.Kind = skWalkway) then
+    begin
+      // 隣の走路の床文字を、その走路の進行方向から読める向きにする。
+      if Settings.Direction = tdUp then OppositeLabels := tdDown
+      else OppositeLabels := tdUp;
+    end;
+    DrawFlight(FOpposite,FOppositeMoving,Pose.OppositeSignal,OppositeLabels,
+      FWorld.OppositeX,0,FWorld.OppositeForwardSign);
+  end;
+  if FWorld.ContinuationRise > 0 then
+  begin
+    FContinuation.BuildMoving(Pose.TreadTravel,FContinuationMoving);
+    DrawFlight(FContinuation,FContinuationMoving,Pose.MainSignal,Settings.Direction,
+      FWorld.ContinuationX,-FWorld.ContinuationRise,FWorld.OppositeForwardSign);
+    if FWorld.HasLowerContinuation then
+      DrawFlight(FContinuation,FContinuationMoving,Pose.MainSignal,Settings.Direction,
+        FWorld.ContinuationX,FWorld.ContinuationRise,FWorld.OppositeForwardSign);
   end;
   DrawMesh(FWorld.Mesh,0,sfSolid);
   EndZ := FWorld.UpperZ;
   if Pose.ForwardSign < 0 then EndZ := FWorld.LowerZ;
   if ShowConcourse then
-    DrawMesh(FConcourse,(FWorld.LeftX+FWorld.RightX)*0.5+Pose.ForwardSign*Settings.BackgroundX,
+    DrawMesh(Concourse^,(FWorld.LeftX+FWorld.RightX)*0.5+Pose.ForwardSign*Settings.BackgroundX,
       sfSolid,FMain.DeckY(EndZ)-0.35-Settings.BackgroundY,
       EndZ+Pose.ForwardSign*Settings.BackgroundZ,Pose.ForwardSign);
   if ShowBackdrop then DrawBackground(Settings,Pose,EndZ)

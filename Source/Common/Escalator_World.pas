@@ -13,7 +13,9 @@ type
     Mesh: TMeshBuilder;
     LeftX, RightX, LandingLeftX, LandingRightX: Single;
     LowerZ, UpperZ, OppositeX, CeilingHeight: Single;
-    OpenLandings: Boolean;
+    OppositeForwardSign: Integer; // 1 は平行、-1 は水平に180度回した走路。
+    ContinuationX, ContinuationRise: Single; // 上下への増設走路。高低差 0 は増設なし。
+    OpenLandings, HasOppositeFlight, HasLowerContinuation: Boolean;
   end;
 
 procedure BuildWorld(const Settings: TWorldSettings; Model: TEscalatorModel;
@@ -347,6 +349,9 @@ begin
   StairLeft := StairRight-StairWidth;
   World.LeftX := StairLeft-5;
   World.OppositeX := 2*Half+LaneGap;
+  World.OppositeForwardSign := 1;
+  World.ContinuationRise := 0;
+  World.HasLowerContinuation := False;
   World.RightX := World.OppositeX+Half+15;
   World.CeilingHeight := 320;
   LowZ := Model.LowerComb;
@@ -364,6 +369,7 @@ begin
     World.LandingRightX := World.LandingRightX+LandingExtension;
   end;
   Opposite := Swatches[spOpposite].Enabled;
+  World.HasOppositeFlight := Opposite;
   // 種類ごとに施設を追加できるよう、本体とは別に周辺空間を組み立てる。
   case Settings.Kind of
     skStation:

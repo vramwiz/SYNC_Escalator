@@ -6,10 +6,10 @@
 
 interface
 
-uses Escalator_Settings, Escalator_Model;
+uses Escalator_Settings, Escalator_Model, Motion_Gaze;
 
 type
-  TSceneKind = (skStation);
+  TSceneKind = (skStation, skMall, skAirport, skWalkway);
   TScenePart = (spGround, spFoundation, spRail, spSideWall, spCeiling, spLight,
     spScenery, spDistant, spStairs, spOpposite, spSignal, spFloorLabel);
   TPartStyle = record
@@ -28,8 +28,10 @@ type
 
   TSceneSettings = record
     World: TWorldSettings;
-    Direction: TTravelDirection;
+    Direction: TTravelDirection; // 踏段の運転方向。
+    ReversePlayback: Boolean; // 上りを向いたまま終点から上りの経路を評価する。
     EyeHeight, EyeX, VanishingX, VanishingY, Bob: Double;
+    Gaze: TGazeOffset;
     Background: Boolean;
     BackgroundColor: Cardinal;
     BackgroundPath: string;
@@ -38,8 +40,8 @@ type
 
   TScenePose = record
     X, Y, Z, VanishingX, VanishingY: Single;
-    ForwardSign: Integer;
-    TreadTravel: Double;
+    ForwardSign: Integer; // カメラの前方。+1 はモデルの Z 正方向。
+    TreadTravel: Double; // モデルへ渡す符号付きの搬送量。
     MainSignal, OppositeSignal: TTravelDirection;
   end;
 
@@ -54,7 +56,8 @@ const
   MaxDimension = 8192;
   MaxPixels = 16777216;
 
-// Clock は標準速度に換算した経過秒数。停止中は同じ秒数を評価する。
+// 組み立て済みの Model と標準速度換算の経過秒数から視点と踏段の位相を返す。
+// 停止中は同じ秒数を評価し、Running は運転方向表示灯の点灯に使う。
 function ScenePose(const Settings: TSceneSettings; Model: TEscalatorModel;
   Clock: Double; Running: Boolean): TScenePose;
 
@@ -66,6 +69,8 @@ const
   WalkSpeed = 118.0;
   CarrySpeed = 42.0;
   WalkInDistance = 370.0;
+  MallWalkInDistance = 225.0;
+  WalkwayWalkInDistance = 320.0;
   WalkOutDistance = 290.0;
   BlendTime = 0.80;
   StopTime = 0.60;
@@ -73,6 +78,8 @@ const
   StopDistance = 0.5*StopTime*WalkSpeed;
   BlendDistance = BlendTime*(WalkSpeed+CarrySpeed)*0.5;
   WalkInTime = (WalkInDistance-BlendDistance)/WalkSpeed+BlendTime;
+  MallWalkInTime = (MallWalkInDistance-BlendDistance)/WalkSpeed+BlendTime;
+  WalkwayWalkInTime = (WalkwayWalkInDistance-BlendDistance)/WalkSpeed+BlendTime;
   WalkOutTime = (WalkOutDistance-BlendDistance-StopDistance)/WalkSpeed+BlendTime+StopTime;
 
 function TWorldSettings.SameAs(const Other: TWorldSettings): Boolean;
@@ -116,18 +123,19 @@ end;
 function ScenePose(const Settings: TSceneSettings; Model: TEscalatorModel;
   Clock: Double; Running: Boolean): TScenePose;
 var
-  FromBoard, RideTime, BoardZ, ExitZ, Distance, AfterRide, Bob, Grade, Look: Double;
+  RouteTime, FromBoard, RideTime, BoardZ, ExitZ, Distance, AfterRide, Bob, Grade, Look: Double;
+  ApproachDistance, ApproachTime: Double;
 begin
   Result.MainSignal := tdStopped;
   Result.OppositeSignal := tdStopped;
   Result.ForwardSign := 1;
-  BoardZ := Model.LowerComb+0.5*StepPitch;
-  ExitZ := Model.UpperComb-0.5*StepPitch;
-  if Settings.Direction = tdDown then
+  BoardZ := Model.LowerComb+0.5*Model.Pitch;
+  ExitZ := Model.UpperComb-0.5*Model.Pitch;
+  if (Settings.Direction = tdDown) and not Settings.ReversePlayback then
   begin
     Result.ForwardSign := -1;
-    BoardZ := Model.UpperComb-0.5*StepPitch;
-    ExitZ := Model.LowerComb+0.5*StepPitch;
+    BoardZ := Model.UpperComb-0.5*Model.Pitch;
+    ExitZ := Model.LowerComb+0.5*Model.Pitch;
   end;
   if Running then
   begin
@@ -136,16 +144,35 @@ begin
     else Result.OppositeSignal := tdUp;
   end;
 
-  FromBoard := Max(0,Clock)-WalkInTime;
+  ApproachDistance := WalkInDistance;
+  ApproachTime := WalkInTime;
+  case Settings.World.Kind of
+    skMall, skAirport:
+      begin
+        ApproachDistance := MallWalkInDistance;
+        ApproachTime := MallWalkInTime;
+      end;
+    skWalkway:
+      begin
+        ApproachDistance := WalkwayWalkInDistance;
+        ApproachTime := WalkwayWalkInTime;
+      end;
+  end;
   RideTime := Abs(ExitZ-BoardZ)/CarrySpeed;
+  RouteTime := Max(0,Clock);
+  // 「下り」は上りと同じ視線のまま、歩行と搬送の経路を終点からたどる。
+  if Settings.ReversePlayback then RouteTime := ApproachTime+RideTime+WalkOutTime-RouteTime;
+  FromBoard := RouteTime-ApproachTime;
   // 乗る位置で踏段の中心と一致するよう、走路の水平部で位相を合わせる。
-  Result.TreadTravel := -TreadPhaseOffset+Result.ForwardSign*FromBoard*CarrySpeed;
+  Result.TreadTravel := -Model.PhaseOffset+Result.ForwardSign*FromBoard*CarrySpeed;
+  // 経路の終点で視点を止めた後も、踏段とベルトの運転は続く。
+  FromBoard := Max(-ApproachTime,FromBoard);
   Bob := 0;
   if FromBoard < 0 then
   begin
     Distance := LeavingDistance(-FromBoard);
     Result.Z := BoardZ-Result.ForwardSign*Distance;
-    Bob := WalkingBob(Distance)*Smooth((WalkInDistance-Distance)/55);
+    Bob := WalkingBob(Distance)*Smooth((ApproachDistance-Distance)/55);
   end else if FromBoard <= RideTime then
     Result.Z := BoardZ+Result.ForwardSign*FromBoard*CarrySpeed
   else

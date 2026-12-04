@@ -44,6 +44,14 @@
         <DCC_Namespace>System;Xml;Data;Datasnap;Web;Soap;Winapi;Vcl;$(DCC_Namespace)</DCC_Namespace>
         <DCC_UnitSearchPath>.\Source\Common;.\Source\Lib;.\Source\Lib\FilterTable;.\Source\Plugin\Filter;$(DCC_UnitSearchPath)</DCC_UnitSearchPath>
         <SanitizedProjectName>SYNC_Escalator</SanitizedProjectName>
+        <VerInfo_IncludeVerInfo>true</VerInfo_IncludeVerInfo>
+        <VerInfo_MajorVer>1</VerInfo_MajorVer>
+        <VerInfo_MinorVer>1</VerInfo_MinorVer>
+        <VerInfo_Release>0</VerInfo_Release>
+        <VerInfo_Build>0</VerInfo_Build>
+        <VerInfo_DLL>true</VerInfo_DLL>
+        <VerInfo_Locale>1041</VerInfo_Locale>
+        <VerInfo_Keys>CompanyName=VRAMの魔術師;FileDescription=エスカレーター演出;FileVersion=1.1.0.0;InternalName=SYNC_Escalator;LegalCopyright=Copyright (c) 2026 VRAMの魔術師;OriginalFilename=SYNC_Escalator.auf2;ProductName=SYNC_Escalator;ProductVersion=1.1.0;Comments=GPL-3.0-only</VerInfo_Keys>
     </PropertyGroup>
     <PropertyGroup Condition="'$(Cfg_1)'!=''">
         <DCC_DebugDCUs>true</DCC_DebugDCUs>
@@ -79,7 +87,6 @@
         <PostBuildEventIgnoreExitCode>False</PostBuildEventIgnoreExitCode>
         <PostBuildEventExecuteWhen>Always</PostBuildEventExecuteWhen>
         <DCC_DcuOutput>.\Win64\Release\DCU</DCC_DcuOutput>
-        <VerInfo_Locale>1041</VerInfo_Locale>
         <Manifest_File>(なし)</Manifest_File>
         <AppDPIAwarenessMode>none</AppDPIAwarenessMode>
         <DCC_ExeOutput>C:\ProgramData\aviutl2\Plugin\SYNC_Escalator\</DCC_ExeOutput>
@@ -95,10 +102,14 @@
         <DCCReference Include="Source\Common\Escalator_Mesh.pas"/>
         <DCCReference Include="Source\Common\Escalator_Details.pas"/>
         <DCCReference Include="Source\Common\Escalator_Model.pas"/>
+        <DCCReference Include="Source\Common\Motion_Gaze.pas"/>
         <DCCReference Include="Source\Common\Escalator_Scene.pas"/>
         <DCCReference Include="Source\Common\Escalator_World.pas"/>
         <DCCReference Include="Source\Common\Escalator_Image.pas"/>
         <DCCReference Include="Source\Common\Escalator_Concourse.pas"/>
+        <DCCReference Include="Source\Common\Escalator_Mall.pas"/>
+        <DCCReference Include="Source\Common\Escalator_Airport.pas"/>
+        <DCCReference Include="Source\Common\Escalator_Walkway.pas"/>
         <DCCReference Include="Source\Common\Escalator_Renderer.pas"/>
         <DCCReference Include="Source\Plugin\Filter\Escalator_Parameters.pas"/>
         <DCCReference Include="Source\Plugin\Filter\SYNC_Escalator_FilterPlugin.pas"/>

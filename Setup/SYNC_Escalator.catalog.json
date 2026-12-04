@@ -1,9 +1,9 @@
 [
     {
         "id":  "VRAMWIZ.SYNC_Escalator",
-        "name":  "エスカレーター",
+        "name":  "エスカレーター演出",
         "type":  "フィルタプラグイン",
-        "summary":  "踏段と手すりが動く3Dエスカレーターを描画",
+        "summary":  "駅・商業施設・空港のエスカレーターと水平な動く歩道を3Dで演出",
         "description":  "https://raw.githubusercontent.com/vramwiz/SYNC_Escalator/refs/heads/main/README.md",
         "author":  "VRAMの魔術師",
         "repoURL":  "https://github.com/vramwiz/SYNC_Escalator/",
@@ -23,7 +23,8 @@
         "tags":  [
                      "3D",
                      "建物",
-                     "エスカレーター"
+                     "エスカレーター",
+                     "動く歩道"
                  ],
         "dependencies":  [
 
@@ -68,6 +69,16 @@
                                          {
                                              "path":  "{pluginsDir}/SYNC_Escalator/SYNC_Escalator.auf2",
                                              "XXH3_128":  "60a5d74a27833ca273f5bc38a3fcbce7"
+                                         }
+                                     ]
+                        },
+                        {
+                            "version":  "v1.1.0",
+                            "release_date":  "2026-12-04",
+                            "file":  [
+                                         {
+                                             "path":  "{pluginsDir}/SYNC_Escalator/SYNC_Escalator.auf2",
+                                             "XXH3_128":  "e833ab656871b54a2779ba5c1255037c"
                                          }
                                      ]
                         }
