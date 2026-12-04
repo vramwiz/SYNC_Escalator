@@ -19,7 +19,7 @@ cmd /c 'call "C:\Program Files (x86)\Embarcadero\Studio\37.0\bin\rsvars.bat" && 
 ```
 
 - Debug・Release の出力先は `C:\ProgramData\aviutl2\Plugin\SYNC_Escalator\`。ビルド後イベントで DLL を AUF2 へコピーし、DLL を削除する。Release は RSM も削除する。
-- DCU は構成別の `Win64\Debug\DCU` と `Win64\Release\DCU`。デバッガーホストは両構成とも `D:\aviutl2_v2.1.16\aviutl2.exe`。
+- DCU は構成別の `Win64\Debug\DCU` と `Win64\Release\DCU`。デバッガーホストは Debug が `D:\aviutl2_v2.1.16\aviutl2.exe`、Release が `D:\aviutl2_v2.1.17\aviutl2.exe`。
 - AUF2 が使用中の場合は、MSBuild の `/p:DCC_ExeOutput=検査用フォルダー` で一時的に出力先を指定できる。
 - ユニットを追加するときは `.dpr` の `in` と `.dproj` の `DCCReference` を更新する。IDE で開いている場合はプロジェクトを開き直して外部更新を読み込む。
 
@@ -143,3 +143,6 @@ cmd /c 'call "C:\Program Files (x86)\Embarcadero\Studio\37.0\bin\rsvars.bat" && 
 
 - 駅・商業施設・空港・動く歩道を含む「エスカレーター演出」を公開。README に4種類の描画例と導入・操作方法を掲載した。
 - ファイルの製品バージョンは 1.1.0。配布 ZIP に GPL の全文、共通基盤の通知、対応ソースへの案内を同梱する。カタログは v1.0.0 の記録を残し、v1.1.0 の本体ハッシュを追加した。
+- 公開タグ `v1.1.0` は `49ba8c8` を指す。公開 ZIP の AUF2 は製品バージョン 1.1.0 で、配置先の AUF2 と同一。SHA-256 は `D34E7EF2115B09AEF75B602D20D76505079E12B203D435886908C7F64E08924C`、カタログと一致する XXH3-128 は `e833ab656871b54a2779ba5c1255037c`。
+- 配布バッチで `Setup/SYNC_Escalator.zip` を再生成し、全8ファイルを公開 ZIP と照合した。`Setup` に保存した公開 ZIP の SHA-256 は `C9C25A0B2DDB74166A75D5DA94DC107E2B7B9A8694E21C7F511E7B9F3EA0D46C`。カタログ JSON も公開ファイルと一致した。
+- 更新したプロジェクト設定で Win64 Debug・Release を別の出力先に再ビルドし、両方の AUF2 の製品バージョンが 1.1.0 であることを確認した。カタログ用プレビューは `Thumnail/Thumnail.gif`。
