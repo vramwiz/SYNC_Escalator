@@ -2,81 +2,123 @@
 
 // Copyright (c) 2026 VRAMの魔術師
 // SPDX-License-Identifier: GPL-3.0-only
-// 段数・速度・傾斜角度を登録し、速度トラックをオブジェクト先頭から積分する。
+// GUI の登録と評価。ホストの文字列は描画コールバック内でコピーする。
 
 interface
 
-uses
-  AviUtl2FilterTypes, Escalator_Settings;
+uses AviUtl2FilterTypes, Escalator_Scene;
 
 procedure RegisterEscalatorParameters;
-// 現在の形状・色・表示設定と、開始時からの Z 移動量、現フレームの運転方向を返す。
-// ホスト所有の文字列をコピーし、参照はコールバック外に保持しない。
-procedure ReadEscalatorFrame(Video: PFILTER_PROC_VIDEO; out Settings: TEscalatorSettings;
-  out Travel: Double; out Direction: TTravelDirection);
+procedure ReadEscalatorFrame(Video: PFILTER_PROC_VIDEO; out Settings: TSceneSettings;
+  out Clock: Double; out Running: Boolean);
 
 implementation
 
-uses
-  System.Math, PluginFilterTable, Escalator_Model;
+uses System.Math, PluginFilterTable, Escalator_Model, Escalator_Settings;
 
 const
-  SpeedName = '動作速度';
+  SpeedName = '速度';
   StandardSpeed = 100.0;
-  MinSpeed = -150.0;
-  MaxSpeed = 150.0;
-  StepsPerSecond = 1.25;
+  MinSpeed = 0.0;
+  MaxSpeed = 300.0;
+  DefaultSeed = 2026;
+  DefaultLights = 16;
+  SceneChoices: array[0..1] of TFILTER_ITEM_SELECT_ITEM = (
+    (Name:'駅'; Value:Ord(skStation)), (Name:nil; Value:0));
+  DirectionChoices: array[0..2] of TFILTER_ITEM_SELECT_ITEM = (
+    (Name:'上り'; Value:Ord(tdUp)), (Name:'下り'; Value:Ord(tdDown)), (Name:nil; Value:0));
   WidthChoices: array[0..2] of TFILTER_ITEM_SELECT_ITEM = (
     (Name:'1人幅'; Value:Ord(ewSingle)), (Name:'2人幅'; Value:Ord(ewDouble)),
     (Name:nil; Value:0));
   PanelChoices: array[0..2] of TFILTER_ITEM_SELECT_ITEM = (
     (Name:'ガラス式'; Value:Ord(pkGlass)), (Name:'金属式'; Value:Ord(pkMetal)),
     (Name:nil; Value:0));
-  ColorNames: array[TEscalatorColor] of PWideChar = (
-    'ステップ色','ステップ境界線色','手すりベルト色','側板色','本体外装色',
-    '床面色','フロア表示文字色');
+  PartNames: array[TScenePart] of PWideChar = (
+    '床・地面','土台','手すり','側壁','天井','照明','周辺景観','遠景',
+    '通常階段','反対側エスカレーター','運転方向表示灯','フロア表示');
+  PartColorNames: array[TScenePart] of PWideChar = (
+    '床・地面の色','土台の色','手すりの色','側壁の色','天井の色','照明の色',
+    '周辺景観の色','遠景の色','通常階段の色','反対側エスカレーターの色',
+    '運転方向表示灯の色','フロア表示の色');
   LabelNames: array[TLanding] of PWideChar = ('下側フロア','上側フロア');
-  LengthNames: array[TLanding] of PWideChar = ('下側の床の長さ','上側の床の長さ');
   DefaultLabels: array[TLanding] of PWideChar = ('1F','2F');
 
 type
   TTrackIntegration = (tiPerFrame, tiConstant, tiSection, tiLinear);
 
 var
-  StepsTrack, SpeedTrack, InclineTrack: TFILTER_ITEM_TRACK;
-  LengthTracks: array[TLanding] of TFILTER_ITEM_TRACK;
+  KindItem, DirectionItem, WidthItem, PanelItem: TFILTER_ITEM_SELECT;
+  StepsTrack, EyeHeightTrack, EyeXTrack, VanishingXTrack, VanishingYTrack,
+  SpeedTrack, OffsetTrack, BobTrack, SeedTrack, LightsTrack, InclineTrack,
+  BackgroundScaleTrack, BackgroundXTrack, BackgroundYTrack, BackgroundZTrack: TFILTER_ITEM_TRACK;
+  BackgroundItem, BoundaryItem: TFILTER_ITEM_CHECK;
+  BackgroundColor, StepColor, BoundaryColor, PanelColor: TFILTER_ITEM_COLOR;
+  BackgroundFile: TFILTER_ITEM_FILE;
+  BackgroundGroup, PartsGroup, MachineGroup, AmountGroup: TFILTER_ITEM_GROUP;
   LabelItems: array[TLanding] of TFILTER_ITEM_STRING;
-  WidthItem, PanelItem: TFILTER_ITEM_SELECT;
-  SignalItem, BoundaryItem: TFILTER_ITEM_CHECK;
-  ColorGroup: TFILTER_ITEM_GROUP;
-  ColorItems: array[TEscalatorColor] of TFILTER_ITEM_COLOR;
+  PartChecks: array[TScenePart] of TFILTER_ITEM_CHECK;
+  PartColors: array[TScenePart] of TFILTER_ITEM_COLOR;
+
+procedure AddRGB(var Item: TFILTER_ITEM_COLOR; Name: PWideChar; Color: Cardinal);
+begin
+  AddColor(Item,Name,Byte(Color and $FF),Byte((Color shr 8) and $FF),Byte(Color shr 16));
+end;
+
+function ReadRGB(const Item: TFILTER_ITEM_COLOR): Cardinal;
+begin
+  Result := (Cardinal(Item.R) shl 16) or (Cardinal(Item.G) shl 8) or Item.B;
+end;
 
 procedure RegisterEscalatorParameters;
 var
+  Part: TScenePart;
   Landing: TLanding;
-  Material: TEscalatorColor;
-  Color: Cardinal;
 begin
-  // 初期版の3項目は同じ名称と順序で登録し、保存済みオブジェクトから引き継ぐ。
+  AddSelect(KindItem,'種類',Ord(skStation),@SceneChoices[0]);
   AddTrack(StepsTrack,'段数',DefaultSteps,MinSteps,MaxSteps,1);
+  AddSelect(WidthItem,'エスカレーターの幅',Ord(ewDouble),@WidthChoices[0]);
+  AddTrack(EyeHeightTrack,'視点の高さ',DefaultEyeHeight,0.35,4,0.01);
+  AddTrack(EyeXTrack,'視点中心X',0,-1.5,1.5,0.01);
+  AddTrack(VanishingXTrack,'消失点X',0,-45,45,0.1);
+  AddTrack(VanishingYTrack,'消失点Y',DefaultVanishingY,-45,45,0.1);
+  AddSelect(DirectionItem,'昇降方向',Ord(tdUp),@DirectionChoices[0]);
   AddTrack(SpeedTrack,SpeedName,StandardSpeed,MinSpeed,MaxSpeed,1);
+  AddTrack(OffsetTrack,'開始オフセット(秒)',0,0,3600,0.01);
+  AddTrack(BobTrack,'上下動の強さ',100,0,250,1);
+  AddCheck(BackgroundItem,'背景',1);
+  AddRGB(BackgroundColor,'背景色',DefaultBackground);
+
+  AddGroup(BackgroundGroup,'背景設定',0);
+  AddFile(BackgroundFile,'背景画像ファイル','',
+    '画像ファイル (*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.tif;*.tiff)'#0+
+    '*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.tif;*.tiff'#0'すべてのファイル (*.*)'#0'*.*'#0);
+  AddTrack(BackgroundScaleTrack,'画像拡大率',100,1,1000,1);
+  AddTrack(BackgroundXTrack,'背景X',0,-40,40,0.01);
+  AddTrack(BackgroundYTrack,'背景Y',0,-40,40,0.01);
+  AddTrack(BackgroundZTrack,'背景Z',0,-40,40,0.01);
+
+  AddGroup(PartsGroup,'描画パーツ',0);
+  for Part := Low(TScenePart) to High(TScenePart) do
+  begin
+    AddCheck(PartChecks[Part],PartNames[Part],1);
+    AddRGB(PartColors[Part],PartColorNames[Part],DefaultPartColors[Part]);
+  end;
+
+  AddGroup(MachineGroup,'エスカレーター詳細',0);
   AddTrack(InclineTrack,'傾斜角度',DefaultIncline,MinIncline,MaxIncline,1);
-  AddSelect(WidthItem,'幅',Ord(ewDouble),@WidthChoices[0]);
   AddSelect(PanelItem,'側板の種類',Ord(pkMetal),@PanelChoices[0]);
-  AddCheck(SignalItem,'運転方向表示灯',1);
   for Landing := Low(TLanding) to High(TLanding) do
     AddString(LabelItems[Landing],LabelNames[Landing],DefaultLabels[Landing]);
   AddCheck(BoundaryItem,'ステップ境界線',1);
-  for Landing := Low(TLanding) to High(TLanding) do
-    AddTrack(LengthTracks[Landing],LengthNames[Landing],DefaultFloorLength,MinFloorLength,MaxFloorLength,1);
-  AddGroup(ColorGroup,'色設定',0);
-  for Material := Low(TEscalatorColor) to High(TEscalatorColor) do
-  begin
-    Color := DefaultPalette[Material];
-    AddColor(ColorItems[Material],ColorNames[Material],
-      Byte(Color and $FF),Byte((Color shr 8) and $FF),Byte(Color shr 16));
-  end;
+  AddRGB(StepColor,'ステップ色',DefaultPalette[ecStep]);
+  AddRGB(BoundaryColor,'ステップ境界線色',DefaultPalette[ecBoundary]);
+  AddRGB(PanelColor,'側板色',DefaultPalette[ecPanel]);
+
+  AddGroup(AmountGroup,'自動生成',0);
+  AddTrack(SeedTrack,'シード値',DefaultSeed,0,999999,1);
+  AddTrack(LightsTrack,'照明の生成数',DefaultLights,0,80,1);
 end;
+
 
 function Limited(Value, Lower, Upper, DefaultValue: Double): Double;
 begin
@@ -183,41 +225,77 @@ begin
   Result := True;
 end;
 
-procedure ReadEscalatorFrame(Video: PFILTER_PROC_VIDEO; out Settings: TEscalatorSettings;
-  out Travel: Double; out Direction: TTravelDirection);
+
+procedure ReadEscalatorFrame(Video: PFILTER_PROC_VIDEO; out Settings: TSceneSettings;
+  out Clock: Double; out Running: Boolean);
 var
   FPS, Time, Integral, Speed: Double;
   Landing: TLanding;
-  Material: TEscalatorColor;
+  Part: TScenePart;
 begin
-  Settings.Steps := Floor(Limited(StepsTrack.Value,MinSteps,MaxSteps,DefaultSteps)+0.5);
-  Settings.Incline := Floor(Limited(InclineTrack.Value,MinIncline,MaxIncline,DefaultIncline)+0.5);
-  Settings.Width := ewDouble;
-  if WidthItem.Value = Ord(ewSingle) then Settings.Width := ewSingle;
-  Settings.Panel := pkMetal;
-  if PanelItem.Value = Ord(pkGlass) then Settings.Panel := pkGlass;
-  Settings.ShowSignal := SignalItem.Value <> 0;
-  Settings.ShowBoundary := BoundaryItem.Value <> 0;
-  for Landing := Low(TLanding) to High(TLanding) do
+  // 新しい施設の種類を増やすときはセレクタと BuildWorld を合わせて拡張する。
+  Settings.World.Kind := skStation;
+  if InRange(KindItem.Value,Ord(Low(TSceneKind)),Ord(High(TSceneKind))) then
+    Settings.World.Kind := TSceneKind(KindItem.Value);
+  Settings.World.Seed := Round(Limited(SeedTrack.Value,0,999999,DefaultSeed));
+  Settings.World.Lights := Round(Limited(LightsTrack.Value,0,80,DefaultLights));
+  for Part := Low(TScenePart) to High(TScenePart) do
   begin
-    Settings.FloorLength[Landing] := Floor(Limited(LengthTracks[Landing].Value,
-      MinFloorLength,MaxFloorLength,DefaultFloorLength)+0.5);
-    Settings.FloorLabel[Landing] := string(LabelItems[Landing].Value);
+    Settings.World.Parts[Part].Enabled := PartChecks[Part].Value <> 0;
+    Settings.World.Parts[Part].Color := ReadRGB(PartColors[Part]);
   end;
-  for Material := Low(TEscalatorColor) to High(TEscalatorColor) do
-    with ColorItems[Material] do
-      Settings.Colors[Material] := (Cardinal(R) shl 16) or (Cardinal(G) shl 8) or Cardinal(B);
-  Speed := Limited(SpeedTrack.Value,MinSpeed,MaxSpeed,StandardSpeed);
-  Direction := tdStopped;
-  if Speed > 0 then Direction := tdUp
-  else if Speed < 0 then Direction := tdDown;
+  with Settings.World.Machine do
+  begin
+    Steps := Round(Limited(StepsTrack.Value,MinSteps,MaxSteps,DefaultSteps));
+    Incline := Round(Limited(InclineTrack.Value,MinIncline,MaxIncline,DefaultIncline));
+    Width := ewDouble;
+    if WidthItem.Value = Ord(ewSingle) then Width := ewSingle;
+    Panel := pkMetal;
+    if PanelItem.Value = Ord(pkGlass) then Panel := pkGlass;
+    ShowSignal := Settings.World.Parts[spSignal].Enabled;
+    SignalTint := Settings.World.Parts[spSignal].Color;
+    ShowBoundary := BoundaryItem.Value <> 0;
+    ShowGround := Settings.World.Parts[spGround].Enabled;
+    ShowFoundation := Settings.World.Parts[spFoundation].Enabled;
+    ShowRail := Settings.World.Parts[spRail].Enabled;
+    for Landing := Low(TLanding) to High(TLanding) do
+    begin
+      FloorLength[Landing] := DefaultFloorLength;
+      if Settings.World.Parts[spFloorLabel].Enabled then
+        FloorLabel[Landing] := string(LabelItems[Landing].Value);
+    end;
+    Colors[ecStep] := ReadRGB(StepColor);
+    Colors[ecBoundary] := ReadRGB(BoundaryColor);
+    Colors[ecBelt] := Settings.World.Parts[spRail].Color;
+    Colors[ecPanel] := ReadRGB(PanelColor);
+    Colors[ecBody] := Settings.World.Parts[spFoundation].Color;
+    Colors[ecFloor] := Settings.World.Parts[spGround].Color;
+    Colors[ecLabel] := Settings.World.Parts[spFloorLabel].Color;
+  end;
+
+  Settings.EyeHeight := Limited(EyeHeightTrack.Value,0.35,4,DefaultEyeHeight);
+  Settings.EyeX := Limited(EyeXTrack.Value,-1.5,1.5,0);
+  Settings.VanishingX := Limited(VanishingXTrack.Value,-45,45,0);
+  Settings.VanishingY := Limited(VanishingYTrack.Value,-45,45,DefaultVanishingY);
+  Settings.Bob := Limited(BobTrack.Value,0,250,100)/100;
+  Settings.Direction := tdUp;
+  if DirectionItem.Value = Ord(tdDown) then Settings.Direction := tdDown;
+  Settings.Background := BackgroundItem.Value <> 0;
+  Settings.BackgroundColor := ReadRGB(BackgroundColor);
+  Settings.BackgroundPath := string(BackgroundFile.Value);
+  Settings.BackgroundScale := Limited(BackgroundScaleTrack.Value,1,1000,100)/100;
+  Settings.BackgroundX := Limited(BackgroundXTrack.Value,-40,40,0)*UnitsPerMeter;
+  Settings.BackgroundY := Limited(BackgroundYTrack.Value,-40,40,0)*UnitsPerMeter;
+  Settings.BackgroundZ := Limited(BackgroundZTrack.Value,-40,40,0)*UnitsPerMeter;
+
   Time := Limited(Video^.Object_^.Time,0,1E9,0);
   FPS := 30;
   if (Video^.Scene <> nil) and (Video^.Scene^.Rate > 0) and
     (Video^.Scene^.Scale > 0) then FPS := Video^.Scene^.Rate/Video^.Scene^.Scale;
-  if not IntegrateSpeed(Video,Time,FPS,Integral) then
-    Integral := Speed*Time;
-  Travel := Integral*(StepPitch*StepsPerSecond/StandardSpeed);
+  Speed := Limited(SpeedTrack.Value,MinSpeed,MaxSpeed,StandardSpeed);
+  Running := Speed > 0;
+  if not IntegrateSpeed(Video,Time,FPS,Integral) then Integral := Speed*Time;
+  Clock := Limited(OffsetTrack.Value,0,3600,0)+Integral/StandardSpeed;
 end;
 
 end.

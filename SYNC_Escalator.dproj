@@ -95,6 +95,10 @@
         <DCCReference Include="Source\Common\Escalator_Mesh.pas"/>
         <DCCReference Include="Source\Common\Escalator_Details.pas"/>
         <DCCReference Include="Source\Common\Escalator_Model.pas"/>
+        <DCCReference Include="Source\Common\Escalator_Scene.pas"/>
+        <DCCReference Include="Source\Common\Escalator_World.pas"/>
+        <DCCReference Include="Source\Common\Escalator_Image.pas"/>
+        <DCCReference Include="Source\Common\Escalator_Concourse.pas"/>
         <DCCReference Include="Source\Common\Escalator_Renderer.pas"/>
         <DCCReference Include="Source\Plugin\Filter\Escalator_Parameters.pas"/>
         <DCCReference Include="Source\Plugin\Filter\SYNC_Escalator_FilterPlugin.pas"/>

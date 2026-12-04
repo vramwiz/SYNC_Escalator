@@ -13,6 +13,10 @@ uses
   Escalator_Mesh in 'Source\Common\Escalator_Mesh.pas',
   Escalator_Details in 'Source\Common\Escalator_Details.pas',
   Escalator_Model in 'Source\Common\Escalator_Model.pas',
+  Escalator_Scene in 'Source\Common\Escalator_Scene.pas',
+  Escalator_World in 'Source\Common\Escalator_World.pas',
+  Escalator_Concourse in 'Source\Common\Escalator_Concourse.pas',
+  Escalator_Image in 'Source\Common\Escalator_Image.pas',
   Escalator_Renderer in 'Source\Common\Escalator_Renderer.pas',
   Escalator_Parameters in 'Source\Plugin\Filter\Escalator_Parameters.pas',
   SYNC_Escalator_FilterPlugin in 'Source\Plugin\Filter\SYNC_Escalator_FilterPlugin.pas';
@@ -25,7 +29,6 @@ begin
   Result := 0;
   try
     if Version < ESCALATOR_REQUIRED_VERSION then Exit;
-    SetEscalatorHostVersion(Version);
     GetEscalatorFilterTable;
     Result := 1;
   except

@@ -2,7 +2,7 @@
 
 // Copyright (c) 2026 VRAMの魔術師
 // SPDX-License-Identifier: GPL-3.0-only
-// 乗降口の表示灯と、床へ貼り付ける文字の頂点を生成する。
+// 乗降口の表示灯と、床・案内板に使う文字の頂点を生成する。
 
 interface
 
@@ -20,12 +20,14 @@ type
   public
     // 文字のラスタライズは入力変更時のみ。TowardsUpper は文字の上端を +Z 側へ向ける。
     procedure AddToMesh(var Mesh: TMeshBuilder; const Text: string; Color, FloorColor: Cardinal;
-      TowardsUpper: Boolean; CenterZ, FloorY, AvailableWidth, AvailableDepth: Single);
+      ShowGround, TowardsUpper: Boolean; CenterZ, FloorY, AvailableWidth, AvailableDepth: Single);
+    procedure AddToSign(var Mesh: TMeshBuilder; const Text: string; Color: Cardinal;
+      CenterX, CenterY, Z, AvailableWidth, AvailableHeight: Single);
   end;
 
 // 乗降口側を向いた灯体と、停止・上り・下りで差し替える表示を追加する。
 procedure AddSignal(var Housing: TMeshBuilder; var Displays: array of TMeshBuilder;
-  Landing: TLanding; RailX, CombZ, FloorY: Single);
+  Landing: TLanding; RailX, CombZ, FloorY: Single; Tint: Cardinal);
 
 implementation
 
@@ -152,15 +154,16 @@ begin
 end;
 
 procedure TFloorText.AddToMesh(var Mesh: TMeshBuilder; const Text: string;
-  Color, FloorColor: Cardinal; TowardsUpper: Boolean; CenterZ, FloorY, AvailableWidth, AvailableDepth: Single);
+  Color, FloorColor: Cardinal; ShowGround, TowardsUpper: Boolean; CenterZ, FloorY, AvailableWidth, AvailableDepth: Single);
 var
   Scale, Direction, MidX, MidY, HalfW, HalfD, NearZ, FarZ, X0, X1, X, Z0, Z1: Single;
   Row, Index: Integer;
 
-  procedure Plate(Ink: Cardinal; Left, Right, Bottom, Top: Single);
+  procedure Plate(Ink: Cardinal; Left, Right, Bottom, Top: Single; Background: Boolean = True);
   var
     A, B, C, D: TVec3;
   begin
+    if Background and not ShowGround then Exit;
     A := Vec(Direction*Left,FloorY,CenterZ+Direction*Bottom);
     B := Vec(Direction*Right,FloorY,CenterZ+Direction*Bottom);
     C := Vec(Direction*Right,FloorY,CenterZ+Direction*Top);
@@ -201,15 +204,36 @@ begin
     begin
       Plate(FloorColor,X,(FSpans[Index].Left-MidX)*Scale,Z0,Z1);
       X := (FSpans[Index].Right-MidX)*Scale;
-      Plate(Color,(FSpans[Index].Left-MidX)*Scale,X,Z0,Z1);
+      Plate(Color,(FSpans[Index].Left-MidX)*Scale,X,Z0,Z1,False);
       Inc(Index);
     end;
     Plate(FloorColor,X,X1,Z0,Z1);
   end;
 end;
 
+procedure TFloorText.AddToSign(var Mesh: TMeshBuilder; const Text: string; Color: Cardinal;
+  CenterX, CenterY, Z, AvailableWidth, AvailableHeight: Single);
+var
+  Span: TRect;
+  GlyphScale, MidX, MidY, X0, X1, Y0, Y1: Single;
+begin
+  Update(Text);
+  if Length(FSpans) = 0 then Exit;
+  GlyphScale := Min(AvailableWidth/FBounds.Width,AvailableHeight/FBounds.Height);
+  MidX := (FBounds.Left+FBounds.Right)*0.5;
+  MidY := (FBounds.Top+FBounds.Bottom)*0.5;
+  for Span in FSpans do
+  begin
+    X0 := CenterX+(Span.Left-MidX)*GlyphScale;
+    X1 := CenterX+(Span.Right-MidX)*GlyphScale;
+    Y0 := CenterY+(Span.Top-MidY)*GlyphScale;
+    Y1 := CenterY+(Span.Bottom-MidY)*GlyphScale;
+    Mesh.Face(Color,Vec(X0,Y1,Z),Vec(X1,Y1,Z),Vec(X1,Y0,Z),Vec(X0,Y0,Z));
+  end;
+end;
+
 procedure AddSignal(var Housing: TMeshBuilder; var Displays: array of TMeshBuilder;
-  Landing: TLanding; RailX, CombZ, FloorY: Single);
+  Landing: TLanding; RailX, CombZ, FloorY: Single; Tint: Cardinal);
 const
   Bezel = $3D494E;
   LensOff = $161D20;
@@ -242,7 +266,7 @@ var
   procedure RectOnCase(var Mesh: TMeshBuilder; Color: Cardinal;
     Left, Bottom, Right, Top, Front: Single);
   begin
-    Mesh.Face(Color,Point(Left,Bottom,Front),Point(Right,Bottom,Front),
+    Mesh.Face(TintColor(Color,Tint),Point(Left,Bottom,Front),Point(Right,Bottom,Front),
       Point(Right,Top,Front),Point(Left,Top,Front));
   end;
 

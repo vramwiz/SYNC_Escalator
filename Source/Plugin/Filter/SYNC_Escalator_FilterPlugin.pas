@@ -2,29 +2,25 @@
 
 // Copyright (c) 2026 VRAMの魔術師
 // SPDX-License-Identifier: GPL-3.0-only
-// 「エスカレーター」をメディアオブジェクトとして登録し、描画資源を管理する。
+// エスカレーター演出の登録と、オブジェクト単位の描画資源を管理する。
 
 interface
 
-uses
-  AviUtl2FilterTypes;
+uses AviUtl2FilterTypes;
 
 const
   ESCALATOR_REQUIRED_VERSION = 2011600;
 
-// DLL の初期化時に利用可能な描画 API を判定する。
-procedure SetEscalatorHostVersion(Version: Cardinal);
-// DLL が所有し解放する登録テーブルを返す。
+// DLL 所有の登録テーブルを返す。ホスト側で解放しない。
 function GetEscalatorFilterTable: PFILTER_PLUGIN_TABLE;
 
 implementation
 
 uses
   System.SysUtils, System.SyncObjs, Winapi.Windows, PluginFilterTable,
-  Escalator_Renderer, Escalator_Parameters, Escalator_Settings;
+  Escalator_Scene, Escalator_Parameters, Escalator_Renderer;
 
 type
-  // ホストが作成・破棄するエフェクト単位の描画資源。描画中は共有バッファを排他する。
   TEscalatorSession = class
   private
     FLock: TCriticalSection;
@@ -32,17 +28,11 @@ type
   public
     constructor Create;
     destructor Destroy; override;
-    procedure Draw(Video: PFILTER_PROC_VIDEO);
+    function Draw(Video: PFILTER_PROC_VIDEO; Width, Height: Integer): Byte;
   end;
 
 var
   TableRegistered: Boolean;
-  CameraAPIAvailable: Boolean;
-
-procedure SetEscalatorHostVersion(Version: Cardinal);
-begin
-  CameraAPIAvailable := Version >= 2011700;
-end;
 
 constructor TEscalatorSession.Create;
 begin
@@ -58,17 +48,21 @@ begin
   inherited;
 end;
 
-// Video と設定項目は AviUtl2 所有。必要な値だけ描画中に取得する。
-procedure TEscalatorSession.Draw(Video: PFILTER_PROC_VIDEO);
+function TEscalatorSession.Draw(Video: PFILTER_PROC_VIDEO; Width, Height: Integer): Byte;
 var
-  Settings: TEscalatorSettings;
-  Travel: Double;
-  Direction: TTravelDirection;
+  Settings: TSceneSettings;
+  Clock: Double;
+  Running: Boolean;
+  Pixels: PPIXEL_RGBA;
 begin
+  Result := 0;
   FLock.Acquire;
   try
-    ReadEscalatorFrame(Video,Settings,Travel,Direction);
-    FRenderer.Draw(Video,Settings,Travel,Direction,CameraAPIAvailable);
+    ReadEscalatorFrame(Video,Settings,Clock,Running);
+    Pixels := FRenderer.Render(Width,Height,Settings,Clock,Running);
+    if Pixels = nil then Exit;
+    Video^.SetImageData(Pixels,Width,Height);
+    Result := 1;
   finally
     FLock.Release;
   end;
@@ -94,31 +88,40 @@ begin
 end;
 
 function EscalatorProcVideo(Video: PFILTER_PROC_VIDEO): Byte; cdecl;
+var
+  Width, Height: Integer;
 begin
-  Result := 0; // DrawPoly で出力し、標準画像の二重描画を止める。
-  if (Video = nil) or (Video^.Object_ = nil) or (Video^.UserData = nil) then Exit;
+  Result := 0;
+  if (Video = nil) or (Video^.Object_ = nil) or (Video^.UserData = nil) or
+    not Assigned(Video^.SetImageData) then Exit;
+  if Video^.Scene <> nil then
+  begin
+    Width := Video^.Scene^.Width;
+    Height := Video^.Scene^.Height;
+  end else
+  begin
+    Width := Video^.Object_^.Width;
+    Height := Video^.Object_^.Height;
+  end;
   try
-    TEscalatorSession(Video^.UserData).Draw(Video);
+    Result := TEscalatorSession(Video^.UserData).Draw(Video,Width,Height);
   except
     on E: Exception do OutputDebugString(PWideChar('SYNC_Escalator render: '+E.Message));
   end;
 end;
 
 function GetEscalatorFilterTable: PFILTER_PLUGIN_TABLE;
-var
-  Table: PFILTER_PLUGIN_TABLE;
 begin
-  Table := GetPluginTable;
+  Result := GetPluginTable;
   if not TableRegistered then
   begin
     SetupPluginTable(FILTER_FLAG_VIDEO or FILTER_FLAG_INPUT or FILTER_FLAG_USERDATA,
-      'エスカレーター','SYNC','エスカレーター / SYNC_Escalator v1.0.0',EscalatorProcVideo,nil);
+      'エスカレーター演出','SYNC','エスカレーター演出 / SYNC_Escalator',EscalatorProcVideo,nil);
     RegisterEscalatorParameters;
-    Table^.Func_Create := EscalatorCreate;
-    Table^.Func_Destroy := EscalatorDestroy;
+    Result^.Func_Create := EscalatorCreate;
+    Result^.Func_Destroy := EscalatorDestroy;
     TableRegistered := True;
   end;
-  Result := Table;
 end;
 
 end.

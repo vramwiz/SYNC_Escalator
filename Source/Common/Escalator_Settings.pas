@@ -20,7 +20,8 @@ type
     Steps, Incline: Integer;
     Width: TEscalatorWidth;
     Panel: TPanelKind;
-    ShowSignal, ShowBoundary: Boolean;
+    ShowSignal, ShowBoundary, ShowGround, ShowFoundation, ShowRail: Boolean;
+    SignalTint: Cardinal;
     FloorLength: TFloorLengths; // 既定の長さを 100 とする。
     FloorLabel: TFloorLabels;
     Colors: TEscalatorPalette;  // $RRGGBB
@@ -38,6 +39,9 @@ const
 // 基準色と白・黒・周辺色を混ぜて、部品の明暗を作る。
 function MixColor(Base, Other: Cardinal; Weight: Single): Cardinal;
 
+// 2 色をチャンネルごとに乗算する。白を指定した場合は元の色を保つ。
+function TintColor(Color, Tint: Cardinal): Cardinal;
+
 implementation
 
 uses
@@ -48,6 +52,8 @@ begin
   Result := (Steps = Other.Steps) and (Incline = Other.Incline) and
     (Width = Other.Width) and (Panel = Other.Panel) and
     (ShowSignal = Other.ShowSignal) and (ShowBoundary = Other.ShowBoundary) and
+    (ShowGround = Other.ShowGround) and (ShowFoundation = Other.ShowFoundation) and
+    (ShowRail = Other.ShowRail) and (SignalTint = Other.SignalTint) and
     CompareMem(@FloorLength,@Other.FloorLength,SizeOf(FloorLength)) and
     CompareMem(@Colors,@Other.Colors,SizeOf(Colors)) and
     (FloorLabel[ldLower] = Other.FloorLabel[ldLower]) and
@@ -67,6 +73,13 @@ function MixColor(Base, Other: Cardinal; Weight: Single): Cardinal;
 
 begin
   Result := (Channel(16) shl 16) or (Channel(8) shl 8) or Channel(0);
+end;
+
+function TintColor(Color, Tint: Cardinal): Cardinal;
+begin
+  Result := (((Color shr 16) and $FF)*((Tint shr 16) and $FF) div 255 shl 16) or
+    (((Color shr 8) and $FF)*((Tint shr 8) and $FF) div 255 shl 8) or
+    ((Color and $FF)*(Tint and $FF) div 255);
 end;
 
 end.

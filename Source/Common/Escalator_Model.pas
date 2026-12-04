@@ -14,6 +14,8 @@ const
   DefaultSteps = 20;
   MaxSteps = 50;
   StepPitch = 28.0;       // Z 方向の踏段間隔
+  TreadPhaseOffset = 0.33*StepPitch;
+  PlatformLength = 72.0;
   MinIncline = 30;
   DefaultIncline = 35;
   MaxIncline = 35;
@@ -32,7 +34,8 @@ type
     FRail: TArray<TRailPoint>;
     FRailCount: Integer;
     FReturnStart, FReturnEnd: Double;
-    FFixedMesh, FGlassMesh: TMeshBuilder;
+    FFixedMesh: TMeshBuilder;
+    FGlassMesh: array[Boolean] of TMeshBuilder;
     FLabels: array[TLanding, Boolean] of TMeshBuilder;
     FSignals: array[TTravelDirection] of TMeshBuilder;
     FFloorText: array[TLanding] of TFloorText;
@@ -40,13 +43,14 @@ type
     FHalfStepWidth, FHalfBodyWidth, FRailX: Single;
     FGrooves: Integer;
     FPanel: TPanelKind;
-    FShowBoundary, FShowSignal: Boolean;
+    FShowBoundary, FShowSignal, FShowGround, FShowFoundation, FShowRail: Boolean;
+    FSignalTint: Cardinal;
     FColors: TEscalatorPalette;
     FShellInside, FShellTop, FShellDark, FGlassColor, FUnderside: Cardinal;
     FFloorEdge, FFloorSeam, FCombSteel, FGrooveWall, FGrooveBottom, FRiser, FBeltMark: Cardinal;
+    function GetGlassMesh(Left: Boolean): TMeshBuilder;
     function SignalMesh(Direction: TTravelDirection): TMeshBuilder;
     function LabelMesh(Landing: TLanding; Direction: TTravelDirection): TMeshBuilder;
-    function DeckY(Z: Single): Single;
     function DeckSlope(Z: Single): Single;
     procedure BuildLandings(const Labels: TFloorLabels);
     procedure BuildHousing;
@@ -57,10 +61,17 @@ type
   public
     // 形状・外観設定を反映する。部品の頂点バッファは次の Build までモデルが保持する。
     procedure Build(const Settings: TEscalatorSettings);
+    function DeckY(Z: Single): Single;
+    property LowerComb: Single read FLowerComb;
+    property UpperComb: Single read FUpperComb;
+    property LowerGrade: Single read FLowerGrade;
+    property UpperGrade: Single read FUpperGrade;
+    property HalfBodyWidth: Single read FHalfBodyWidth;
+    property RailX: Single read FRailX;
     // Travel はオブジェクト先頭からの符号付き Z 移動量。Mesh の描画頂点を置き換える。
     procedure BuildMoving(Travel: Double; var Mesh: TMeshBuilder);
     property FixedMesh: TMeshBuilder read FFixedMesh;
-    property GlassMesh: TMeshBuilder read FGlassMesh;
+    property GlassMesh[Left: Boolean]: TMeshBuilder read GetGlassMesh;
     property FloorLabels[Landing: TLanding; Direction: TTravelDirection]: TMeshBuilder read LabelMesh;
     property Signals[Direction: TTravelDirection]: TMeshBuilder read SignalMesh;
   end;
@@ -73,7 +84,6 @@ uses
 const
   Transition = 2*StepPitch;
   Approach = 2.5*StepPitch;
-  PlatformLength = 72.0;
   GlassOpacity = 0.28;
   RailOverhang = 14.0;
   RailHeight = 82.0; // 踏段の走路から握りベルトの中心までの高さ
@@ -197,26 +207,30 @@ procedure TEscalatorModel.BuildLandings(const Labels: TFloorLabels);
     LabelDepth := Min(24,0.50*(Len-8));
     Center := 8+0.58*(Len-8);
     LabelHalfWidth := 0.80*FHalfStepWidth;
-    FloorRun(8,Center-0.5*LabelDepth,FColors[ecFloor]);
-    FloorRun(Center-0.5*LabelDepth,Center+0.5*LabelDepth,NoSurface);
-    FloorRun(Center+0.5*LabelDepth,Len,FColors[ecFloor]);
-    LabelStart := CombZ+Direction*(Center-0.5*LabelDepth);
-    LabelEnd := CombZ+Direction*(Center+0.5*LabelDepth);
-    Top(FFixedMesh,FColors[ecFloor],-FHalfBodyWidth,-LabelHalfWidth,Y,Min(LabelStart,LabelEnd),Max(LabelStart,LabelEnd));
-    Top(FFixedMesh,FColors[ecFloor],LabelHalfWidth,FHalfBodyWidth,Y,Min(LabelStart,LabelEnd),Max(LabelStart,LabelEnd));
-
-    EndZ := CombZ+Direction*Len;
-    EndFace(FFixedMesh,FFloorEdge,-FHalfBodyWidth,FHalfBodyWidth,Y,Y+25,EndZ,Direction>0);
+    if FShowGround then
+    begin
+      FloorRun(8,Center-0.5*LabelDepth,FColors[ecFloor]);
+      FloorRun(Center-0.5*LabelDepth,Center+0.5*LabelDepth,NoSurface);
+      FloorRun(Center+0.5*LabelDepth,Len,FColors[ecFloor]);
+      LabelStart := CombZ+Direction*(Center-0.5*LabelDepth);
+      LabelEnd := CombZ+Direction*(Center+0.5*LabelDepth);
+      Top(FFixedMesh,FColors[ecFloor],-FHalfBodyWidth,-LabelHalfWidth,
+        Y,Min(LabelStart,LabelEnd),Max(LabelStart,LabelEnd));
+      Top(FFixedMesh,FColors[ecFloor],LabelHalfWidth,FHalfBodyWidth,
+        Y,Min(LabelStart,LabelEnd),Max(LabelStart,LabelEnd));
+      EndZ := CombZ+Direction*Len;
+      EndFace(FFixedMesh,FFloorEdge,-FHalfBodyWidth,FHalfBodyWidth,Y,Y+25,EndZ,Direction>0);
+    end;
     EndFace(FFixedMesh,FFloorSeam,-FHalfStepWidth,FHalfStepWidth,Y,Y+2,CombZ,Direction<0);
 
     for TowardsUpper := False to True do
     begin
       FLabels[End_,TowardsUpper].Clear;
       FFloorText[End_].AddToMesh(FLabels[End_,TowardsUpper],Labels[End_],FColors[ecLabel],
-        FColors[ecFloor],TowardsUpper,CombZ+Direction*Center,Y,2*LabelHalfWidth,LabelDepth);
+        FColors[ecFloor],FShowGround,TowardsUpper,CombZ+Direction*Center,Y,2*LabelHalfWidth,LabelDepth);
     end;
     if FShowSignal then
-      AddSignal(FFixedMesh,FSignals,End_,FRailX,CombZ,Y);
+      AddSignal(FFixedMesh,FSignals,End_,FRailX,CombZ,Y,FSignalTint);
   end;
 begin
   Landing(ldLower,FLowerComb,-1);
@@ -249,8 +263,8 @@ procedure TEscalatorModel.BuildHousing;
           B := Vec(CenterX,Y0-12,Z0);
           C := Vec(CenterX,Y1-12,Z1);
           D := Vec(CenterX,Y1-RailHeight+4,Z1);
-          FGlassMesh.Face(FGlassColor,A,B,C,D,GlassOpacity);
-          FGlassMesh.Face(FGlassColor,D,C,B,A,GlassOpacity);
+          FGlassMesh[Left].Face(FGlassColor,A,B,C,D,GlassOpacity);
+          FGlassMesh[Left].Face(FGlassColor,D,C,B,A,GlassOpacity);
         end else
           Span(FFixedMesh,X0,X1,Y0-RailHeight+4,Y1-RailHeight+4,Z0,Z1,
             RailHeight-16,NoSurface,LeftColor,RightColor,NoSurface);
@@ -289,8 +303,8 @@ procedure TEscalatorModel.BuildHousing;
         begin
           A.X := CenterX;
           B.X := CenterX;
-          FGlassMesh.Triangle(FGlassColor,Center,A,B,LeftNormal,LeftNormal,LeftNormal,GlassOpacity);
-          FGlassMesh.Triangle(FGlassColor,Center,B,A,RightNormal,RightNormal,RightNormal,GlassOpacity);
+          FGlassMesh[Left].Triangle(FGlassColor,Center,A,B,LeftNormal,LeftNormal,LeftNormal,GlassOpacity);
+          FGlassMesh[Left].Triangle(FGlassColor,Center,B,A,RightNormal,RightNormal,RightNormal,GlassOpacity);
         end else
         begin
           A.X := X0;
@@ -334,30 +348,36 @@ var
   I, Segments: Integer;
   Z0, Z1, Y0, Y1: Single;
 begin
-  Segments := Ceil((FUpperComb-FLowerComb)/12);
-  for I := 0 to Segments-1 do
+  if FShowFoundation then
   begin
-    Z0 := FLowerComb+(FUpperComb-FLowerComb)*I/Segments;
-    Z1 := FLowerComb+(FUpperComb-FLowerComb)*(I+1)/Segments;
-    Y0 := DeckY(Z0);
-    Y1 := DeckY(Z1);
-    Span(FFixedMesh,-FHalfBodyWidth,FHalfBodyWidth,Y0+12,Y1+12,Z0,Z1,
-      13,NoSurface,FColors[ecBody],FColors[ecBody],FUnderside);
-    Span(FFixedMesh,-FHalfBodyWidth,-FHalfStepWidth,Y0-FSkirtTopOffset,Y1-FSkirtTopOffset,Z0,Z1,
-      12+FSkirtTopOffset,FShellTop,FColors[ecBody],FShellDark,FUnderside);
-    Span(FFixedMesh,FHalfStepWidth,FHalfBodyWidth,Y0-FSkirtTopOffset,Y1-FSkirtTopOffset,Z0,Z1,
-      12+FSkirtTopOffset,FShellTop,FShellDark,FColors[ecBody],FUnderside);
+    Segments := Ceil((FUpperComb-FLowerComb)/12);
+    for I := 0 to Segments-1 do
+    begin
+      Z0 := FLowerComb+(FUpperComb-FLowerComb)*I/Segments;
+      Z1 := FLowerComb+(FUpperComb-FLowerComb)*(I+1)/Segments;
+      Y0 := DeckY(Z0);
+      Y1 := DeckY(Z1);
+      Span(FFixedMesh,-FHalfBodyWidth,FHalfBodyWidth,Y0+12,Y1+12,Z0,Z1,
+        13,NoSurface,FColors[ecBody],FColors[ecBody],FUnderside);
+      Span(FFixedMesh,-FHalfBodyWidth,-FHalfStepWidth,Y0-FSkirtTopOffset,Y1-FSkirtTopOffset,Z0,Z1,
+        12+FSkirtTopOffset,FShellTop,FColors[ecBody],FShellDark,FUnderside);
+      Span(FFixedMesh,FHalfStepWidth,FHalfBodyWidth,Y0-FSkirtTopOffset,Y1-FSkirtTopOffset,Z0,Z1,
+        12+FSkirtTopOffset,FShellTop,FShellDark,FColors[ecBody],FUnderside);
+    end;
+    for I := 0 to 1 do
+    begin
+      Z0 := FLowerComb;
+      if I = 1 then Z0 := FUpperComb;
+      Y0 := DeckY(Z0);
+      EndFace(FFixedMesh,FColors[ecBody],-FHalfBodyWidth,-FHalfStepWidth,Y0-FSkirtTopOffset,Y0+0.15,Z0,I=1);
+      EndFace(FFixedMesh,FColors[ecBody],FHalfStepWidth,FHalfBodyWidth,Y0-FSkirtTopOffset,Y0+0.15,Z0,I=1);
+    end;
   end;
-  for I := 0 to 1 do
+  if FShowRail then
   begin
-    Z0 := FLowerComb;
-    if I = 1 then Z0 := FUpperComb;
-    Y0 := DeckY(Z0);
-    EndFace(FFixedMesh,FColors[ecBody],-FHalfBodyWidth,-FHalfStepWidth,Y0-FSkirtTopOffset,Y0+0.15,Z0,I=1);
-    EndFace(FFixedMesh,FColors[ecBody],FHalfStepWidth,FHalfBodyWidth,Y0-FSkirtTopOffset,Y0+0.15,Z0,I=1);
+    BuildPanel(True);
+    BuildPanel(False);
   end;
-  BuildPanel(True);
-  BuildPanel(False);
 end;
 
 procedure TEscalatorModel.BuildRail;
@@ -588,6 +608,11 @@ begin
   end;
 end;
 
+function TEscalatorModel.GetGlassMesh(Left: Boolean): TMeshBuilder;
+begin
+  Result := FGlassMesh[Left];
+end;
+
 function TEscalatorModel.SignalMesh(Direction: TTravelDirection): TMeshBuilder;
 begin
   Result := FSignals[Direction];
@@ -625,6 +650,10 @@ begin
   FPanel := Settings.Panel;
   FShowBoundary := Settings.ShowBoundary;
   FShowSignal := Settings.ShowSignal;
+  FShowGround := Settings.ShowGround;
+  FShowFoundation := Settings.ShowFoundation;
+  FShowRail := Settings.ShowRail;
+  FSignalTint := Settings.SignalTint;
   FColors := Settings.Colors;
   FShellInside := MixColor(FColors[ecPanel],0,0.30);
   FShellTop := MixColor(FColors[ecPanel],$FFFFFF,0.23);
@@ -648,18 +677,19 @@ begin
   FLowerComb := FLowerGrade-Approach;
   FUpperComb := FUpperGrade+Approach;
   FFixedMesh.Clear;
-  FGlassMesh.Clear;
+  FGlassMesh[True].Clear;
+  FGlassMesh[False].Clear;
   for Direction := Low(TTravelDirection) to High(TTravelDirection) do FSignals[Direction].Clear;
   BuildHousing;
   BuildLandings(Settings.FloorLabel);
-  BuildRail;
+  if FShowRail then BuildRail;
 end;
 
 procedure TEscalatorModel.BuildMoving(Travel: Double; var Mesh: TMeshBuilder);
 begin
   Mesh.Clear;
-  BuildSteps(Wrap(Travel+0.33*StepPitch,StepPitch),Mesh);
-  BuildBeltMarks(Travel,Mesh);
+  BuildSteps(Wrap(Travel+TreadPhaseOffset,StepPitch),Mesh);
+  if FShowRail then BuildBeltMarks(Travel,Mesh);
 end;
 
 end.
